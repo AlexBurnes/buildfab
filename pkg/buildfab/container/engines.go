@@ -3,6 +3,7 @@ package container
 import (
     "bufio"
     "context"
+    "github.com/AlexBurnes/buildfab/internal/containerprogress"
 	"github.com/AlexBurnes/buildfab/internal/runusage"
     "fmt"
     "io"
@@ -542,7 +543,7 @@ func (d *dockerEngineImpl) RunContainerWithCallback(ctx context.Context, config 
     var output, errorOutput strings.Builder
     stdout, stderr := &lineoutput.Writer{Line: outputCallback}, &lineoutput.Writer{Line: outputCallback}
     cmd.Stdout = io.MultiWriter(&output, stdout)
-    cmd.Stderr = io.MultiWriter(&errorOutput, stderr)
+    cmd.Stderr = containerprogress.Stderr(ctx, &errorOutput, stderr)
     cmd.WaitDelay = time.Second
     if err := cmd.Start(); err != nil {
         return nil, fmt.Errorf("failed to start command: %w", err)
@@ -1098,7 +1099,7 @@ func (p *podmanEngineImpl) RunContainerWithCallback(ctx context.Context, config 
     var output, errorOutput strings.Builder
     stdout, stderr := &lineoutput.Writer{Line: outputCallback}, &lineoutput.Writer{Line: outputCallback}
     cmd.Stdout = io.MultiWriter(&output, stdout)
-    cmd.Stderr = io.MultiWriter(&errorOutput, stderr)
+    cmd.Stderr = containerprogress.Stderr(ctx, &errorOutput, stderr)
     cmd.WaitDelay = time.Second
     if err := cmd.Start(); err != nil {
         return nil, fmt.Errorf("failed to start command: %w", err)

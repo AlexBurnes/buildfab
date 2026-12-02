@@ -359,6 +359,7 @@ func (he *HierarchicalExecutor) executeStepWithPolicy(ctx context.Context, job *
     
     // Create modified options with StepCallback bridge and merged variables
     modifiedOpts := *he.opts
+    modifiedOpts.progressStep = step
     
     // Merge step variables (including matrix vars) with global variables
     mergedVars := make(map[string]string)

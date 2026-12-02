@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/AlexBurnes/buildfab/internal/containerprogress"
 	"github.com/AlexBurnes/buildfab/internal/runusage"
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
 	"github.com/charmbracelet/x/ansi"
@@ -18,6 +19,10 @@ import (
 
 // Run keeps the regular CLI path for pipes, redirections and dumb terminals.
 func Run(ctx context.Context, enabled bool, name string, opts *buildfab.SimpleRunOptions, run func(context.Context) error) error {
+	if token := os.Getenv(containerprogress.Env); token != "" {
+		os.Unsetenv(containerprogress.Env) // Only the explicitly launched child reports to this parent.
+		return reportContainer(ctx, token, name, opts, run)
+	}
 	if !enabled || os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(os.Stdin.Fd())) ||
 		!term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stderr.Fd())) {
 		return run(ctx)

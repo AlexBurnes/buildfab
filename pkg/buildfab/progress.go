@@ -11,6 +11,11 @@ type ProgressObserver interface {
 	StepProgress(*ExecutableStep, StepStatus)
 }
 
+// Optional extension used by the CLI to attach the mounted child runner's JSON updates.
+type containerProgressObserver interface {
+	ContainerProgress(*ExecutableStep, string) func(string)
+}
+
 type progressCallback struct {
 	JobExecutionCallback
 	observer ProgressObserver

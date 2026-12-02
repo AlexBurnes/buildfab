@@ -145,6 +145,7 @@ func (r *SimpleRunner) RunAction(ctx context.Context, actionName string) error {
 
     // Convert to complex options and use internal runner
     complexOpts := &RunOptions{
+        progress: r.opts.Progress,
         ConfigPath:         r.opts.ConfigPath,
         MaxParallel:        r.opts.MaxParallel,
         VerboseLevel:       r.opts.VerboseLevel,
@@ -226,6 +227,7 @@ func (r *SimpleRunner) RunStageStep(ctx context.Context, stageName, stepName str
 
     // Convert to complex options and use internal runner
     complexOpts := &RunOptions{
+        progress: r.opts.Progress,
         ConfigPath:         r.opts.ConfigPath,
         MaxParallel:        r.opts.MaxParallel,
         VerboseLevel:       r.opts.VerboseLevel,
@@ -1985,6 +1987,7 @@ func (r *SimpleRunner) runStageWithHierarchicalDAG(ctx context.Context, stageNam
     
     // Create RunOptions for executor
     execOpts := &RunOptions{
+        progress: r.opts.Progress,
         ConfigPath:         r.opts.ConfigPath,
         MaxParallel:        r.opts.MaxParallel,
         VerboseLevel:       r.opts.VerboseLevel,

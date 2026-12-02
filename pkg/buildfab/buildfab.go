@@ -3,6 +3,7 @@ package buildfab
 import (
 	"github.com/AlexBurnes/buildfab/internal/lineoutput"
 	"context"
+	"github.com/AlexBurnes/buildfab/internal/containerprogress"
 	"github.com/AlexBurnes/buildfab/internal/runusage"
 	"fmt"
 	"io"
@@ -209,6 +210,8 @@ func (s Status) String() string {
 
 // RunOptions configures stage execution
 type RunOptions struct {
+	progress ProgressObserver
+	progressStep *ExecutableStep
 	ConfigPath         string            // Path to project.yml (default: ".project.yml")
 	MaxParallel        int               // Maximum parallel execution (default: CPU count)
 	VerboseLevel       int               // Verbosity level: 0=quiet, 1=-v, 2=-vv, 3=-vvv
@@ -3373,6 +3376,17 @@ func (r *Runner) runContainerAction(ctx context.Context, action Action) (Result,
 	
 	// Container command display is now handled by the ordered output manager in showStepStart
 	// This ensures proper ordering of output for matrix steps that run sequentially
+
+	// The containing step identifies the correct branch even when display names repeat.
+	if observer, ok := r.opts.progress.(containerProgressObserver); ok {
+		target := interpolatedAction.Container.RunAction
+		if target == "" {
+			target = interpolatedAction.Container.RunStage
+		}
+		if target != "" {
+			ctx = containerprogress.Listen(ctx, observer.ContainerProgress(r.opts.progressStep, target))
+		}
+	}
 
 	// Create container runner with specified engine or default
 	var runner *containerRunner.ContainerRunner

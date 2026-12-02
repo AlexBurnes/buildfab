@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Container actions using `run_stage` or `run_action` show the child buildfab’s live execution tree under their own step in the TUI.
+
 ### Fixed
 
 - The TUI respects the terminal’s foreground and background, including light themes. Selected text uses reverse video.

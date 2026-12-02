@@ -61,7 +61,7 @@ func TestTreeUsesExecutorIdentityAndFoldsRecursively(t *testing.T) {
 		t.Fatal(v)
 	}
 	p.finish(true)
-	if v = p.view(v); v.done != 2 || p.steps[&b.Steps[0]].state != "skipped" {
+	if v = p.view(v); v.done != 2 || p.steps[&b.Steps[0]].State != "skipped" {
 		t.Fatal(v)
 	}
 }

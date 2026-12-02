@@ -18,6 +18,8 @@ The footer counts steps that reached a terminal state, including skips. RAM is t
 
 The display follows existing runner semantics. In this version a plain nested `stage:` reference without a matrix creates a job with no executable children. Its declared actions therefore do not contribute to the step count.
 
+For `container.run_stage` and `container.run_action`, the mounted child buildfab automatically reports its execution tree to the parent TUI. The target is pending until the child starts. Its expanded matrix jobs and steps then appear under the corresponding container action. The footer includes those steps as their plans arrive. Ordinary shell commands inside a container continue to appear in the log.
+
 ## Copying build output
 
 Scroll with the mouse wheel or PgUp/PgDn. Drag over the log or hold Shift while using the arrow keys to select text. Ctrl+C copies the selection. Selection pauses following while the runner keeps recording. End returns to the newest output. With no selection, Ctrl+C cancels the build.
