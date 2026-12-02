@@ -47,6 +47,8 @@ type SimpleRunner struct {
 
 // SimpleRunOptions configures simple stage execution
 type SimpleRunOptions struct {
+    // Progress receives execution events synchronously, including events from parallel jobs.
+    Progress ProgressObserver
     ConfigPath         string            // Path to project.yml (default: ".project.yml")
     MaxParallel        int               // Maximum parallel execution (default: CPU count)
     VerboseLevel       int               // Verbosity level: 0=quiet, 1=-v, 2=-vv, 3=-vvv
@@ -100,7 +102,7 @@ func NewSimpleRunner(config *Config, opts *SimpleRunOptions) *SimpleRunner {
 // RunStage executes a specific stage with automatic output handling
 func (r *SimpleRunner) RunStage(ctx context.Context, stageName string) error {
     if r.opts.Debug {
-        fmt.Fprintf(os.Stderr, "[DEBUG] SimpleRunner.RunStage called with stageName=%s\n", stageName)
+        fmt.Fprintf(r.opts.ErrorOutput, "[DEBUG] SimpleRunner.RunStage called with stageName=%s\n", stageName)
     }
     stage, exists := r.config.GetStage(stageName)
     if !exists {
@@ -130,6 +132,7 @@ func (r *SimpleRunner) RunAction(ctx context.Context, actionName string) error {
 
     // Create step callback to collect results
     stepCallback := &SimpleStepCallback{
+        progress: r.opts.Progress,
         verboseLevel: r.opts.VerboseLevel,
         debug:   r.opts.Debug,
         output:  r.opts.ErrorOutput,  // Use errorOutput for step results
@@ -237,6 +240,7 @@ func (r *SimpleRunner) RunStageStep(ctx context.Context, stageName, stepName str
         WithRequires:       r.opts.WithRequires,
         BuildfabBinaryPath: r.opts.BuildfabBinaryPath,
         StepCallback:       &SimpleStepCallback{
+            progress: r.opts.Progress,
             verboseLevel: r.opts.VerboseLevel,
             debug:   r.opts.Debug,
             output:  r.opts.ErrorOutput,  // Use errorOutput for step results
@@ -254,6 +258,7 @@ func (r *SimpleRunner) RunStageStep(ctx context.Context, stageName, stepName str
 
 // SimpleStepCallback implements StepCallback for simple output
 type SimpleStepCallback struct {
+    progress ProgressObserver
     verboseLevel int
     debug       bool
     output      io.Writer
@@ -287,6 +292,9 @@ func (c *SimpleStepCallback) StoreBufferedOutput(stepName, stdout, stderr string
 }
 
 func (c *SimpleStepCallback) OnStepStart(ctx context.Context, stepName string) {
+    if c.progress != nil {
+        c.progress.StepProgress(nil, StepStatusRunning)
+    }
     // Capture actual start time when execution begins
     actualStartTime := time.Now()
     c.mu.Lock()
@@ -487,6 +495,9 @@ func (c *SimpleStepCallback) buildContainerCommand(config *container.ContainerCo
 }
 
 func (c *SimpleStepCallback) OnStepComplete(ctx context.Context, stepName string, status StepStatus, message string, duration time.Duration, bufferedOutput string) {
+    if c.progress != nil {
+        c.progress.StepProgress(nil, status)
+    }
     // Initialize displayed map if not already done
     if c.displayed == nil {
         c.displayed = make(map[string]bool)
@@ -1996,6 +2007,10 @@ func (r *SimpleRunner) runStageWithHierarchicalDAG(ctx context.Context, stageNam
     }
     
     // Create and run hierarchical executor
+    if r.opts.Progress != nil {
+        r.opts.Progress.Plan(dag)
+        callback = progressCallback{callback, r.opts.Progress}
+    }
     executor := NewHierarchicalExecutor(dag, r.config, execOpts, callback)
     // Transfer custom registry if exists (for tests)
     if r.registry != nil {
@@ -2010,7 +2025,7 @@ func (r *SimpleRunner) runStageWithHierarchicalDAG(ctx context.Context, stageNam
     var results []StepResult
     if multilineCallback != nil {
         results = multilineCallback.GetResults()
-    } else if orderedCallback, ok := callback.(*OrderedJobCallback); ok {
+    } else if orderedCallback != nil {
         results = orderedCallback.GetResults()
     }
     

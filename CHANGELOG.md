@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-02
+
+### Added
+
+- Interactive `--tui` execution with a selectable build log, live DAG, elapsed time, and workload memory. The log returns to the terminal on exit.
+
 ## [0.33.1] - 2026-04-01
 
 ### Changed

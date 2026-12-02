@@ -328,6 +328,7 @@ buildfab provides several command-line options to control execution behavior:
 
 #### Output Control
 - **`-v, --verbose`**: Enable verbose output (default) - shows detailed command execution and output
+- **`--tui`** opens a live output pane, the expanded execution DAG, and a status bar. [Terminal controls and memory reporting](docs/Terminal-interface.md)
 - **`-q, --quiet`**: Disable verbose output (silence mode) - shows only final results and summary
 - **`-d, --debug`**: Enable debug output for troubleshooting
 

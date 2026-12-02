@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/AlexBurnes/buildfab/internal/tui"
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
 	versiongo "github.com/AlexBurnes/version-go/pkg/version"
 )
@@ -80,6 +81,7 @@ var (
 	only            []string
 	withRequires    bool
 	envVars         []string
+	tuiMode         bool
 	showGraph       bool
 	matrixVars      map[string]string // Dynamic matrix variables from CLI flags
 	versionFlag     bool              // Version flag
@@ -227,6 +229,8 @@ func handleRegularFlag(arg string, i *int, args []string) error {
 		verboseLevel += 3
 	case "--quiet", "-q":
 		quiet = true
+	case "--tui":
+		tuiMode = true
 	case "--debug", "-d":
 		debug = true
 	case "--dry-run":
@@ -294,6 +298,7 @@ func main() {
 	rootCmd.PersistentFlags().CountVarP(&verboseLevel, "verbose", "v", "increase verbosity level (-v, -vv, -vvv)")
 	rootCmd.PersistentFlags().BoolVarP(&quiet, "quiet", "q", false, "disable verbose output (silence mode)")
 	rootCmd.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "enable debug output")
+	rootCmd.PersistentFlags().BoolVar(&tuiMode, "tui", false, "show live output and the execution DAG in a terminal")
 	rootCmd.PersistentFlags().BoolVar(&dryRun, "dry-run", false, "show what would be executed without running commands")
 	rootCmd.PersistentFlags().StringVarP(&configPath, "config", "c", ".project.yml", "path to configuration file")
 	rootCmd.PersistentFlags().IntVar(&maxParallel, "max-parallel", 0, "maximum parallel execution (default: CPU count)")
@@ -501,7 +506,9 @@ func runStageDirect(cmd *cobra.Command, args []string) error {
 	// Check if running a specific step
 	if len(args) == 2 {
 		stepName := args[1]
-		err := runner.RunStageStep(ctx, stageName, stepName)
+		err := tui.Run(ctx, tuiMode, stepName, opts, func(ctx context.Context) error {
+			return runner.RunStageStep(ctx, stageName, stepName)
+		})
 		if err != nil {
 			// In test mode, return the error instead of exiting
 			if testing.Testing() {
@@ -522,7 +529,9 @@ func runStageDirect(cmd *cobra.Command, args []string) error {
 	}
 	
 	// Run the entire stage using simple runner
-	err = runner.RunStage(ctx, stageName)
+	err = tui.Run(ctx, tuiMode, stageName, opts, func(ctx context.Context) error {
+		return runner.RunStage(ctx, stageName)
+	})
 	if err != nil {
 		// In test mode, return the error instead of exiting
 		if testing.Testing() {
@@ -638,7 +647,9 @@ func runActionDirect(cmd *cobra.Command, args []string) error {
 	displayVersionInfo(cfg)
 	
 	// Run action using simple API
-	err = runner.RunAction(ctx, actionName)
+	err = tui.Run(ctx, tuiMode, actionName, opts, func(ctx context.Context) error {
+		return runner.RunAction(ctx, actionName)
+	})
 	if err != nil {
 		// In test mode, return the error instead of exiting
 		if testing.Testing() {
