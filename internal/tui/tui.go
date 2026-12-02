@@ -42,6 +42,15 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	dag.SetBorder(true).SetTitle(" DAG ")
 	status := tview.NewTextView().SetWrap(false)
 	help := tview.NewTextView().SetWrap(false)
+	// Leave foreground and background selection to the terminal, including on light themes.
+	for _, box := range []*tview.Box{panel.Box, dag.Box, status.Box, help.Box} {
+		box.SetBackgroundColor(tcell.ColorDefault).SetBorderColor(tcell.ColorDefault).SetTitleColor(tcell.ColorDefault)
+	}
+	panel.SetTextStyle(tcell.StyleDefault).SetSelectedStyle(tcell.StyleDefault.Reverse(true))
+	for _, view := range []*tview.TextView{dag, status, help} {
+		view.SetTextStyle(tcell.StyleDefault)
+	}
+
 	panes := tview.NewFlex().AddItem(panel, 0, 2, true).AddItem(dag, 0, 1, false)
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(panes, 0, 1, true).AddItem(status, 1, 0, false).AddItem(help, 1, 0, false)
 	app.SetRoot(layout, true).SetFocus(panel).EnableMouse(true)

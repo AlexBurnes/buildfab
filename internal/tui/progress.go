@@ -118,8 +118,8 @@ func (p *progress) finish(failed bool) {
 }
 
 var marks = map[string]string{
-	"pending": "[gray]○", "running": "[aqua::b]▶", "ok": "[green]✓", "error": "[red::b]✗",
-	"warn": "[yellow]!", "partial": "[yellow]◐", "skipped": "[gray]↷", "skipped_condition": "[gray]↷",
+	"pending": "[::d]○", "running": "[::b]▶", "ok": "[green]✓", "error": "[red::b]✗",
+	"warn": "[yellow]!", "partial": "[yellow]◐", "skipped": "[::d]↷", "skipped_condition": "[::d]↷",
 }
 
 type treeView struct {
@@ -166,7 +166,7 @@ func (p *progress) view(previous treeView) treeView {
 		}
 		fmt.Fprintf(&out, "%s%s %s%s", indent, marks[n.state], branch, tview.Escape(n.label))
 		if n.dependencies != "" {
-			fmt.Fprintf(&out, " [gray::-]← %s", tview.Escape(n.dependencies))
+			fmt.Fprintf(&out, " [-::Bd]← %s", tview.Escape(n.dependencies))
 		}
 		out.WriteString("[-::-]\n")
 		line++

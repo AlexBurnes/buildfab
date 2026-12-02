@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The TUI respects the terminal’s foreground and background, including light themes. Selected text uses reverse video.
+
 ## [0.34.0] - 2026-12-02
 
 ### Added

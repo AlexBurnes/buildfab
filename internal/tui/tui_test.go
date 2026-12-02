@@ -146,6 +146,25 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 			t.Fatalf("clipboard %q", got)
 		}
 	}
+	// Inspect the rendered frame: every cell uses the terminal background. Only
+	// the failed job uses a palette foreground, and selection reverses the defaults.
+	app.QueueUpdate(func() {
+		width, height := screen.Size()
+		for y := 0; y < height; y++ {
+			for x := 0; x < width; x++ {
+				_, _, style, _ := screen.GetContent(x, y)
+				fg, bg, _ := style.Decompose()
+				if bg != tcell.ColorDefault || (fg != tcell.ColorDefault && fg != tcell.ColorRed) {
+					t.Errorf("cell (%d,%d) overrides terminal theme: fg=%v bg=%v", x, y, fg, bg)
+					return
+				}
+			}
+		}
+		_, _, selected, _ := screen.GetContent(1, row)
+		if selected != tcell.StyleDefault.Reverse(true) {
+			t.Errorf("selection style = %v, want reverse video", selected)
+		}
+	})
 	screen.InjectKey(tcell.KeyEnter, 0, 0)
 	<-finished
 	if strings.Contains(console.String(), " DAG ") || !strings.Contains(console.String(), "history59") {
