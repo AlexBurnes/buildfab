@@ -169,16 +169,11 @@ func (p *progress) view(previous treeView) treeView {
 	var out strings.Builder
 	line := 0
 	foundLeaf := false
-	var draw func(*node, string, string)
-	draw = func(n *node, indent, path string) {
-		if path != "" && !strings.HasSuffix(path, " / "+n.Label) && path != n.Label {
-			path += " / " + n.Label
-		} else if path == "" {
-			path = n.Label
-		}
+	var draw func(*node, string)
+	draw = func(n *node, indent string) {
 		if n.State == "running" && (v.current == "" || (len(n.Children) == 0 && !foundLeaf)) {
 			foundLeaf = len(n.Children) == 0
-			v.current = path
+			v.current = n.Label
 			v.row = line
 		}
 		expanded := n.State == "running" || n.State == "error" || n.State == "warn" || n.State == "partial"
@@ -198,12 +193,12 @@ func (p *progress) view(previous treeView) treeView {
 		line++
 		if expanded {
 			for _, child := range n.Children {
-				draw(child, indent+"  ", path)
+				draw(child, indent+"  ")
 			}
 		}
 	}
 	for _, n := range p.roots {
-		draw(n, "", "")
+		draw(n, "")
 	}
 	v.text = out.String()
 	return v

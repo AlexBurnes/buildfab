@@ -88,14 +88,14 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 		next := model.view(view)
 		if next.text != view.text {
 			dag.SetText(next.text)
-			if next.current != view.current {
+			if next.current != view.current || next.row != view.row {
 				dag.ScrollTo(max(0, next.row-2), 0)
 			}
 		}
 		view = next
 		current := name
 		if view.current != "" && view.current != name {
-			current += " / " + view.current
+			current += " ... " + view.current
 		}
 		elapsed := duration
 		if !finished {

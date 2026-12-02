@@ -51,7 +51,7 @@ func TestTreeUsesExecutorIdentityAndFoldsRecursively(t *testing.T) {
 	p.JobProgress(a, buildfab.JobExecutionStatusRunning)
 	p.StepProgress(&a.Steps[0], buildfab.StepStatusRunning)
 	v := p.view(treeView{})
-	if !strings.Contains(v.text, "compile-linux") || strings.Contains(v.text, "compile-mac") || v.current != "matrix / linux / compile-linux" {
+	if !strings.Contains(v.text, "compile-linux") || strings.Contains(v.text, "compile-mac") || v.current != "compile-linux" {
 		t.Fatal(v)
 	}
 	p.StepProgress(&a.Steps[0], buildfab.StepStatusOK)

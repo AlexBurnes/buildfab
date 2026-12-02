@@ -35,7 +35,7 @@ func TestContainerProgressIsScopedToTheExecutingStep(t *testing.T) {
 	}
 	receive(string(data))
 	v := p.view(treeView{})
-	if v.total != 4 || v.done != 0 || !strings.Contains(v.current, "one / image-build / compiler-build / gcc / cmake-build") || strings.Contains(v.text, "buildfab-progress-v1") {
+	if v.total != 4 || v.done != 0 || v.current != "cmake-build" || strings.Contains(v.text, "buildfab-progress-v1") {
 		t.Fatal(v)
 	}
 	if p.steps[second].Children[0].State != "pending" {

@@ -14,7 +14,7 @@ The left pane shows the runner's output in its usual order. The right pane follo
 | ↷ | Skipped |
 | ◐ | Partially completed |
 
-The footer starts with the absolute working directory, including any override from `--working-dir`. It counts steps that reached a terminal state, including skips. RAM is the sampled total for active shell and container workloads in this invocation. On Linux, local shell memory includes the resident memory of child processes. Shared pages can count more than once. Docker and Podman runs use their engine's reported memory usage. Pulls, image builds and built-in actions may have no sample. A dash means no reading is available. Short steps can finish between samples.
+The footer starts with the absolute working directory, including any override from `--working-dir`. The current step appears as `stage ... step`. The DAG pane shows the full hierarchy. The footer counts steps that reached a terminal state, including skips. RAM is the sampled total for active shell and container workloads in this invocation. On Linux, local shell memory includes the resident memory of child processes. Shared pages can count more than once. Docker and Podman runs use their engine's reported memory usage. Pulls, image builds and built-in actions may have no sample. A dash means no reading is available. Short steps can finish between samples.
 
 The display follows existing runner semantics. In this version a plain nested `stage:` reference without a matrix creates a job with no executable children. Its declared actions therefore do not contribute to the step count.
 
