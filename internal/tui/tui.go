@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/AlexBurnes/buildfab/internal/containerprogress"
@@ -36,6 +37,11 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	workerCtx, meter := runusage.WithMeter(ctx)
 	monitorCtx, stopMonitor := context.WithCancel(context.Background())
 	defer stopMonitor()
+
+	workingDir, err := filepath.Abs(opts.WorkingDir)
+	if err != nil {
+		workingDir = opts.WorkingDir
+	}
 
 	log := newTranscript()
 	model := newProgress(name)
@@ -95,7 +101,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 		if !finished {
 			elapsed = time.Since(start)
 		}
-		status.SetText(fmt.Sprintf(" %d/%d steps   %s   RAM %s   %s", view.done, view.total, elapsed.Truncate(time.Second), meter.Display(), current))
+		status.SetText(fmt.Sprintf(" %s   %d/%d steps   %s   RAM %s   %s", workingDir, view.done, view.total, elapsed.Truncate(time.Second), meter.Display(), current))
 		keys := "PgUp/PgDn history · End follow · drag + Ctrl+C copy · F2 console"
 		if finished && result == nil {
 			keys = "Complete · Enter or q: exit to console · Ctrl+C copy"

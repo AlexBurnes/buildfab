@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The TUI status line starts with the build’s working directory.
+
 - Container actions using `run_stage` or `run_action` show the child buildfab’s live execution tree under their own step in the TUI.
 
 ### Fixed
