@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
 	"github.com/rivo/tview"
@@ -14,6 +15,7 @@ type node struct {
 	Dependencies string  `json:"deps,omitempty"`
 	State        string  `json:"state"`
 	Step         bool    `json:"step,omitempty"`
+	Started      int64   `json:"started,omitempty"`
 	Children     []*node `json:"children,omitempty"`
 }
 type progress struct {
@@ -22,12 +24,30 @@ type progress struct {
 	jobs     map[*buildfab.JobNode]*node
 	steps    map[*buildfab.ExecutableStep]*node
 	revision uint64
+	changed  chan struct{}
 }
 
 func newProgress(name string) *progress {
 	direct := &node{Label: name, State: "pending", Step: true}
-	return &progress{roots: []*node{direct}, steps: map[*buildfab.ExecutableStep]*node{nil: direct}}
+	return &progress{changed: make(chan struct{}, 1), roots: []*node{direct}, steps: map[*buildfab.ExecutableStep]*node{nil: direct}}
 }
+
+// Keep a single wakeup pending. Consumers always read the latest complete state.
+func (p *progress) notifyLocked() {
+	p.revision++
+	select {
+	case p.changed <- struct{}{}:
+	default:
+	}
+}
+
+func (n *node) setState(state string) {
+	if state == "running" && n.State != state {
+		n.Started = time.Now().UnixNano()
+	}
+	n.State = state
+}
+
 func (p *progress) Plan(d *buildfab.HierarchicalDAG) {
 	p.Lock()
 	defer p.Unlock()
@@ -64,17 +84,17 @@ func (p *progress) Plan(d *buildfab.HierarchicalDAG) {
 	for _, j := range d.RootJobs {
 		p.roots = append(p.roots, copyJob(j))
 	}
-	p.revision++
+	p.notifyLocked()
 }
 func (p *progress) JobProgress(j *buildfab.JobNode, status buildfab.JobExecutionStatus) {
 	p.Lock()
 	defer p.Unlock()
 	if n := p.jobs[j]; n != nil {
-		n.State = status.String()
+		n.setState(status.String())
 		if status == buildfab.JobExecutionStatusSkipped || status == buildfab.JobExecutionStatusSkippedCondition || status == buildfab.JobExecutionStatusError {
 			n.skipPending()
 		}
-		p.revision++
+		p.notifyLocked()
 	}
 }
 
@@ -103,14 +123,14 @@ func (p *progress) StepProgress(s *buildfab.ExecutableStep, status buildfab.Step
 	p.Lock()
 	defer p.Unlock()
 	if n := p.steps[s]; n != nil {
-		n.State = status.String()
+		n.setState(status.String())
 		if status != buildfab.StepStatusRunning && status != buildfab.StepStatusPending {
 			// An interrupted container may never send its final frame.
 			for _, child := range n.Children {
 				child.closeUnfinished(n.State)
 			}
 		}
-		p.revision++
+		p.notifyLocked()
 	}
 }
 func (p *progress) finish(failed bool) {
@@ -130,7 +150,7 @@ func (p *progress) finish(failed bool) {
 			}
 		}
 	}
-	p.revision++
+	p.notifyLocked()
 }
 
 var marks = map[string]string{
@@ -168,11 +188,14 @@ func (p *progress) view(previous treeView) treeView {
 	}
 	var out strings.Builder
 	line := 0
-	foundLeaf := false
+	var focus *node
 	var draw func(*node, string)
 	draw = func(n *node, indent string) {
-		if n.State == "running" && (v.current == "" || (len(n.Children) == 0 && !foundLeaf)) {
-			foundLeaf = len(n.Children) == 0
+		leaf := len(n.Children) == 0
+		if n.State == "running" && (focus == nil ||
+			(leaf && len(focus.Children) > 0) ||
+			(leaf == (len(focus.Children) == 0) && n.Started > focus.Started)) {
+			focus = n
 			v.current = n.Label
 			v.row = line
 		}

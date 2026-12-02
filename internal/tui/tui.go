@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlexBurnes/buildfab/internal/containerprogress"
@@ -73,6 +74,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	start := time.Now()
 	var duration time.Duration
 	var view treeView
+	var refreshQueued atomic.Bool
 	consumed := 0
 	var hint string
 	refresh := func() {
@@ -131,8 +133,13 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 				select {
 				case <-monitorCtx.Done():
 					return
-				case <-tick.C:
-					_ = s.PostEvent(tcell.NewEventKey(tcell.KeyF64, 0, 0))
+				case <-tick.C: // Output, elapsed time and RAM can change between step events.
+				case <-model.changed:
+				}
+				if refreshQueued.CompareAndSwap(false, true) {
+					if err := s.PostEvent(tcell.NewEventKey(tcell.KeyF64, 0, 0)); err != nil {
+						refreshQueued.Store(false)
+					}
 				}
 			}
 		}()
@@ -149,6 +156,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	app.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
 		switch e.Key() {
 		case tcell.KeyF64:
+			refreshQueued.Store(false)
 			if !finished {
 				select {
 				case <-done:

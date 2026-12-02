@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/AlexBurnes/buildfab/internal/containerprogress"
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
@@ -17,7 +16,7 @@ func (p *progress) ContainerProgress(step *buildfab.ExecutableStep, target strin
 	parent := p.steps[step]
 	if parent != nil {
 		parent.Children = []*node{{Label: target, State: "pending"}}
-		p.revision++
+		p.notifyLocked()
 	}
 	p.Unlock()
 	return func(data string) {
@@ -27,7 +26,7 @@ func (p *progress) ContainerProgress(step *buildfab.ExecutableStep, target strin
 		}
 		p.Lock()
 		parent.Children = []*node{&root}
-		p.revision++
+		p.notifyLocked()
 		p.Unlock()
 	}
 }
@@ -45,7 +44,7 @@ func (n *node) valid() bool {
 }
 
 // A reporting child uses its own runner's expanded DAG, variables and statuses.
-// Coalesce changes at screen refresh speed and flush a final snapshot before exit.
+// Wake on progress changes and flush a final snapshot before exit.
 func reportContainer(ctx context.Context, token, name string, opts *buildfab.SimpleRunOptions, run func(context.Context) error) error {
 	model := newProgress(name)
 	previous := opts.Progress
@@ -72,11 +71,9 @@ func reportContainer(ctx context.Context, token, name string, opts *buildfab.Sim
 	stop, joined := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(joined)
-		ticker := time.NewTicker(100 * time.Millisecond)
-		defer ticker.Stop()
 		for {
 			select {
-			case <-ticker.C:
+			case <-model.changed:
 				send("running")
 			case <-stop:
 				return

@@ -66,6 +66,33 @@ func TestTreeUsesExecutorIdentityAndFoldsRecursively(t *testing.T) {
 	}
 }
 
+// A long-running parallel branch must not pin the viewport while another
+// branch starts a step, even when both leaves have the same display name.
+func TestFollowNewParallelStep(t *testing.T) {
+	dag := buildfab.NewHierarchicalDAG()
+	for _, name := range []string{"gcc", "clang"} {
+		job := buildfab.NewJobNode(name, name, nil)
+		job.AddStep(buildfab.ExecutableStep{DisplayName: "compile"})
+		dag.AddRootJob(job)
+	}
+	p := newProgress("build")
+	p.Plan(dag)
+	first, second := dag.RootJobs[0], dag.RootJobs[1]
+	p.JobProgress(first, buildfab.JobExecutionStatusRunning)
+	p.StepProgress(&first.Steps[0], buildfab.StepStatusRunning)
+	firstView := p.view(treeView{})
+	p.JobProgress(second, buildfab.JobExecutionStatusRunning)
+	p.StepProgress(&second.Steps[0], buildfab.StepStatusRunning)
+	next := p.view(firstView)
+	if next.current != "compile" || next.row <= firstView.row {
+		t.Fatalf("viewport stayed on row %d after the second compiler started: %+v", firstView.row, next)
+	}
+	p.StepProgress(&second.Steps[0], buildfab.StepStatusOK)
+	if got := p.view(next); got.row != firstView.row {
+		t.Fatalf("still running first compiler on row %d, focus on %d", firstView.row, got.row)
+	}
+}
+
 type clipboardScreen struct {
 	tcell.SimulationScreen
 	copied chan string

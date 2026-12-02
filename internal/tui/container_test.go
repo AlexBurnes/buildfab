@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexBurnes/buildfab/internal/containerprogress"
 	"github.com/AlexBurnes/buildfab/internal/lineoutput"
@@ -51,24 +54,56 @@ func TestContainerProgressIsScopedToTheExecutingStep(t *testing.T) {
 func TestChildReporterFiltersFramesButKeepsStderr(t *testing.T) {
 	parent := newProgress("image-build")
 	parent.StepProgress(nil, buildfab.StepStatusRunning)
-	ctx := containerprogress.Listen(context.Background(), parent.ContainerProgress(nil, "compiler-build"))
+	receive := parent.ContainerProgress(nil, "compiler-build")
+	live := make(chan struct{}, 1)
+	ctx := containerprogress.Listen(context.Background(), func(frame string) {
+		receive(frame)
+		if parent.view(treeView{}).current == "compile" {
+			select {
+			case live <- struct{}{}:
+			default:
+			}
+		}
+	})
 	var buffered strings.Builder
 	var lines []string
 	sink := lineoutput.Writer{Line: func(line string) { lines = append(lines, line) }}
 	opts := buildfab.DefaultSimpleRunOptions()
-	opts.ErrorOutput = containerprogress.Stderr(ctx, &buffered, &sink)
-	err := reportContainer(ctx, containerprogress.Token(ctx), "compiler-build", opts, func(context.Context) error {
+	// The subprocess and the reporter share stderr, just as in a real container.
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	drained := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(containerprogress.Stderr(ctx, &buffered, &sink), reader)
+		drained <- err
+	}()
+	opts.ErrorOutput = writer
+	err = reportContainer(ctx, containerprogress.Token(ctx), "compiler-build", opts, func(context.Context) error {
 		d := buildfab.NewHierarchicalDAG()
 		j := buildfab.NewJobNode("0", "gcc", nil)
 		j.AddStep(buildfab.ExecutableStep{DisplayName: "compile"})
 		d.AddRootJob(j)
 		opts.Progress.Plan(d)
 		opts.Progress.JobProgress(j, buildfab.JobExecutionStatusRunning)
+		opts.Progress.StepProgress(&j.Steps[0], buildfab.StepStatusRunning)
+		select {
+		case <-live:
+		case <-time.After(3 * time.Second):
+			t.Error("parent never saw the running container step")
+		}
 		opts.Progress.StepProgress(&j.Steps[0], buildfab.StepStatusError)
 		opts.Progress.JobProgress(j, buildfab.JobExecutionStatusError)
 		fmt.Fprint(opts.ErrorOutput, "compiler error")
 		return fmt.Errorf("failed")
 	})
+	writer.Close()
+	if err := <-drained; err != nil {
+		t.Fatal(err)
+	}
+
 	sink.Flush()
 	if err == nil || buffered.String() != "compiler error\n" || len(lines) != 1 || lines[0] != "compiler error" {
 		t.Fatal(err, buffered.String(), lines)
