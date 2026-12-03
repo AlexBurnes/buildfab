@@ -123,7 +123,10 @@ actions:
       done
 
   - name: run-tests
-    run: go test ./... -v -race
+    run: |
+      # Tests create independent repositories and change working directories.
+      unset $(git rev-parse --local-env-vars)
+      go test ./... -v -race
 
   # Git actions
   - name: git-untracked
