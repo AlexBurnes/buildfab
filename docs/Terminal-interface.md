@@ -14,19 +14,33 @@ The left pane shows the runner's output in its usual order. The right pane follo
 | ↷ | Skipped |
 | ◐ | Partially completed |
 
-The footer starts with the absolute working directory, including any override from `--working-dir`. The current step appears as `stage ... step`. The DAG pane shows the full hierarchy. The footer counts steps that reached a terminal state, including skips. RAM is the sampled total for active shell and container workloads in this invocation. On Linux, local shell memory includes the resident memory of child processes. Shared pages can count more than once. Docker and Podman runs use their engine's reported memory usage. Pulls, image builds and built-in actions may have no sample. A dash means no reading is available. Short steps can finish between samples.
+## Reading the status line
+
+The first field is the working directory, including any override from `--working-dir`. Paths under your home directory start with `~`. The remaining fields show completed/planned steps, elapsed time, RAM and the active step as `stage ... step`. The DAG shows its full path. The directory uses the terminal's cyan, elapsed time uses green, and the RAM value uses yellow. The active step is bold.
+
+The completed count includes skipped steps. The RAM value is a sample across active workloads, so parallel steps can contribute to the same reading. On Linux, local shell actions include resident memory from child processes. Shared pages can count more than once. Container runs use the memory usage reported by Docker or Podman. A dash means no sample is available, which can happen during image pulls, image builds, built-in actions or steps that finish between samples.
+
+### Steps inside containers
 
 The display follows existing runner semantics. In this version a plain nested `stage:` reference without a matrix creates a job with no executable children. Its declared actions therefore do not contribute to the step count.
 
 For `container.run_stage` and `container.run_action`, the mounted child buildfab automatically reports its execution tree to the parent TUI. The target is pending until the child starts. Its expanded matrix jobs and steps then appear under the corresponding container action. The footer includes those steps as their plans arrive. Ordinary shell commands inside a container continue to appear in the log.
 
-## Copying build output
+## Inspecting a build or copying an error
 
-Scroll with the mouse wheel or PgUp/PgDn. Drag over the log or hold Shift while using the arrow keys to select text. Ctrl+C copies the selection. Selection pauses following while the runner keeps recording. End returns to the newest output. With no selection, Ctrl+C cancels the build.
+After success or failure, the final screen stays open. Shortcuts appear along the lower border of the status line.
 
-F2 returns to the ordinary terminal at any time and keeps the build running. Buildfab prints the full log once, then streams subsequent output. This also supports native terminal selection when OSC 52 clipboard access is disabled. The terminal's scrollback setting determines how much replayed output it retains.
+| Key or gesture | Action |
+| --- | --- |
+| ↑ / ↓, PgUp / PgDn, mouse wheel | Browse the log. The DAG continues to follow executor events while you read earlier output. |
+| Drag in the log, or Shift + arrow keys | Select output text across lines. The selection stays in place as more output arrives. |
+| Ctrl+C with a selection | Copy the selected log text to the clipboard. Borders, status and DAG labels are excluded. |
+| Ctrl+C without a selection | Cancel a running build. |
+| End | Return to live output and bring the active DAG step into view. |
+| F2 | Return to the ordinary terminal at any time. A running build continues and subsequent output streams there. |
+| Esc, Enter or q after completion | Close the final screen and return the build's exit status to the shell. |
 
-Successful builds return automatically unless you are browsing history. A failure stays on screen for inspection. Press Enter or q to return to the shell with the build's exit status. Only build output enters scrollback. The TUI retains the session log in memory while it is open.
+When you leave the interface, buildfab writes the accumulated log to the terminal in one pass. If your terminal blocks clipboard access through OSC 52, use F2 or close the final screen and copy directly from terminal scrollback. The TUI keeps the session log in memory while it is open. Your terminal's scrollback limit determines how much output remains available afterward.
 
 ## Library choice
 

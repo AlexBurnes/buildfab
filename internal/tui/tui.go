@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,8 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	workingDir, err := filepath.Abs(opts.WorkingDir)
 	if err != nil {
 		workingDir = opts.WorkingDir
+	} else if home, err := os.UserHomeDir(); err == nil {
+		workingDir = homeRelativePath(workingDir, home)
 	}
 
 	log := newTranscript()
@@ -49,22 +52,40 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	console, errorOutput, observer := opts.Output, opts.ErrorOutput, opts.Progress
 	defer func() { opts.Output, opts.ErrorOutput, opts.Progress = console, errorOutput, observer }()
 	panel := tview.NewTextArea().SetWrap(true).SetWordWrap(false)
-	panel.SetBorder(true).SetTitle(" Output ")
+	panel.SetTitle(" Output ")
 	dag := tview.NewTextView().SetDynamicColors(true).SetWrap(false)
-	dag.SetBorder(true).SetTitle(" DAG ")
-	status := tview.NewTextView().SetWrap(false)
-	help := tview.NewTextView().SetWrap(false)
+	dag.SetTitle(" DAG ")
+	status := tview.NewTextView().SetDynamicColors(true).SetWrap(false)
+	var keyHelp []string
 	// Leave foreground and background selection to the terminal, including on light themes.
-	for _, box := range []*tview.Box{panel.Box, dag.Box, status.Box, help.Box} {
-		box.SetBackgroundColor(tcell.ColorDefault).SetBorderColor(tcell.ColorDefault).SetTitleColor(tcell.ColorDefault)
+	for _, box := range []*tview.Box{panel.Box, dag.Box, status.Box} {
+		box.SetBackgroundColor(tcell.ColorDefault)
 	}
 	panel.SetTextStyle(tcell.StyleDefault).SetSelectedStyle(tcell.StyleDefault.Reverse(true))
-	for _, view := range []*tview.TextView{dag, status, help} {
+	for _, view := range []*tview.TextView{dag, status} {
 		view.SetTextStyle(tcell.StyleDefault)
 	}
 
-	panes := tview.NewFlex().AddItem(panel, 0, 2, true).AddItem(dag, 0, 1, false)
-	layout := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(panes, 0, 1, true).AddItem(status, 1, 0, false).AddItem(help, 1, 0, false)
+	layout := tview.NewGrid().SetRows(0, 1).SetColumns(-2, -1).
+		SetBorders(true).SetBordersColor(tcell.ColorDefault).
+		AddItem(panel, 0, 0, 1, 1, 0, 0, true).
+		AddItem(dag, 0, 1, 1, 1, 0, 0, false).
+		AddItem(status, 1, 0, 1, 2, 0, 0, false)
+	layout.SetBackgroundColor(tcell.ColorDefault)
+	// The grid joins the borders. Overlay the pane titles and key hints on its outer edges.
+	app.SetAfterDrawFunc(func(screen tcell.Screen) {
+		left, top, width, height := layout.GetRect()
+		if height < 3 || width < 5 {
+			return
+		}
+		for _, box := range []*tview.Box{panel.Box, dag.Box} {
+			x, y, w, _ := box.GetRect()
+			if y == top+1 && w >= len(box.GetTitle()) {
+				tview.Print(screen, box.GetTitle(), x, top, w, tview.AlignCenter, tcell.ColorDefault)
+			}
+		}
+		drawKeyHints(screen, left+2, top+height-1, width-4, keyHelp)
+	})
 	app.SetRoot(layout, true).SetFocus(panel).EnableMouse(true)
 
 	var screen tcell.Screen
@@ -72,49 +93,68 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 	var result error
 	done := make(chan struct{})
 	start := time.Now()
+	finalFrame := make(chan struct{})
 	var duration time.Duration
 	var view treeView
 	var refreshQueued atomic.Bool
 	consumed := 0
 	var hint string
 	refresh := func() {
-		if !paused {
-			if s := log.since(consumed); s != "" {
-				panel.Replace(consumed, consumed, s)
-				consumed += len(s)
+		next := model.view(view)
+		if next.text != view.text {
+			dag.SetText(next.text)
+		}
+		if next.current != view.current || next.row != view.row {
+			dag.ScrollTo(max(0, next.row-2), 0)
+		}
+		// Browse live history without moving the reader's caret or viewport.
+		// During a selection, keep its direction and mouse anchor intact for copying.
+		if !paused || !panel.HasSelection() {
+			if delta := log.since(consumed); delta != "" {
+				var caret, row, column int
+				if paused {
+					_, caret, _ = panel.GetSelection()
+					row, column = panel.GetOffset()
+				}
+				panel.Replace(consumed, consumed, delta)
+				consumed += len(delta)
+				if paused {
+					panel.Select(caret, caret)
+					panel.SetOffset(row, column)
+				}
 			}
+		}
+		if !paused {
 			_, _, last, _ := panel.GetCursor()
 			_, _, _, height := panel.GetInnerRect()
 			panel.SetOffset(max(0, last-height+1), 0)
 		}
-		next := model.view(view)
-		if next.text != view.text {
-			dag.SetText(next.text)
-			if next.current != view.current || next.row != view.row {
-				dag.ScrollTo(max(0, next.row-2), 0)
-			}
-		}
 		view = next
-		current := name
-		if view.current != "" && view.current != name {
-			current += " ... " + view.current
-		}
 		elapsed := duration
 		if !finished {
 			elapsed = time.Since(start)
 		}
-		status.SetText(fmt.Sprintf(" %s   %d/%d steps   %s   RAM %s   %s", workingDir, view.done, view.total, elapsed.Truncate(time.Second), meter.Display(), current))
-		keys := "PgUp/PgDn history · End follow · drag + Ctrl+C copy · F2 console"
-		if finished && result == nil {
-			keys = "Complete · Enter or q: exit to console · Ctrl+C copy"
-		}
-		if finished && result != nil {
-			keys = "Failed · Enter or q: exit to console · PgUp history · Ctrl+C copy"
+		status.SetText(formatStatus(workingDir, name, view, elapsed, meter.Display()))
+		keyHelp = keyHelp[:0]
+		if finished {
+			state := "Complete"
+			if result != nil {
+				state = "Failed"
+			}
+			keyHelp = append(keyHelp, "[::b]Esc[::-] close", state)
+		} else {
+			keyHelp = append(keyHelp, "[::b]F2[::-] console")
 		}
 		if hint != "" {
-			keys = hint + " · " + keys
+			keyHelp = append(keyHelp, hint)
 		}
-		help.SetText(keys)
+		if paused {
+			keyHelp = append(keyHelp, "[::b]End[::-] follow")
+		}
+		keyHelp = append(keyHelp, "[::b]Ctrl+C[::-] copy", "[::b]PgUp/PgDn[::-] scroll")
+		if !finished && !paused {
+			keyHelp = append(keyHelp, "[::b]End[::-] follow")
+		}
 	}
 	// Start exactly once, after terminal initialization succeeds.
 	app.SetBeforeDrawFunc(func(s tcell.Screen) bool {
@@ -129,10 +169,20 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 		go func() {
 			tick := time.NewTicker(120 * time.Millisecond)
 			defer tick.Stop()
+			var final <-chan struct{} = finalFrame
 			for {
 				select {
 				case <-monitorCtx.Done():
 					return
+				case <-final:
+					// A completed build only needs keyboard/mouse events or cancellation.
+					select {
+					case <-monitorCtx.Done():
+						return
+					case <-ctx.Done():
+						// Retry with the normal timer if the screen input queue is full.
+					}
+					final = nil
 				case <-tick.C: // Output, elapsed time and RAM can change between step events.
 				case <-model.changed:
 				}
@@ -161,6 +211,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 				select {
 				case <-done:
 					finished = true
+					close(finalFrame)
 					duration = time.Since(start)
 					model.finish(result != nil)
 					if result != nil {
@@ -170,7 +221,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 				}
 			}
 			refresh()
-			if ctx.Err() != nil || (finished && result == nil && !paused) {
+			if ctx.Err() != nil {
 				app.Stop()
 			}
 		case tcell.KeyF2:
@@ -181,7 +232,7 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 				// Some tmux/screen terminfo entries omit the clipboard capability.
 				if tty, ok := screen.Tty(); ok {
 					if _, err := io.WriteString(tty, ansi.SetSystemClipboard(selected)); err != nil {
-						hint = "Copy failed · F2 console"
+						hint = "Copy failed"
 					}
 				} else {
 					screen.SetClipboard([]byte(selected))
@@ -203,10 +254,19 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 			paused = false
 			panel.Select(consumed, consumed)
 			refresh()
+			dag.ScrollTo(max(0, view.row-2), 0)
 		case tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight:
 			paused = true
 			app.SetFocus(panel)
-			return e
+			panel.InputHandler()(e, func(p tview.Primitive) { app.SetFocus(p) })
+			if (e.Key() == tcell.KeyDown || e.Key() == tcell.KeyPgDn) && e.Modifiers() == 0 && !panel.HasSelection() {
+				_, _, caret := panel.GetSelection()
+				paused = caret < consumed
+			}
+			if finished {
+				refresh()
+			}
+
 		}
 		return nil // The log is read-only.
 	})
@@ -228,4 +288,71 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 		return uiErr
 	}
 	return replayErr
+}
+
+func homeRelativePath(dir, home string) string {
+	if !filepath.IsAbs(home) || !filepath.IsAbs(dir) {
+		return dir
+	}
+	home = filepath.Clean(home)
+	rel, err := filepath.Rel(home, dir)
+	if err == nil && filepath.IsLocal(rel) {
+		return filepath.Join("~", rel)
+	}
+	// A physical checkout can include the home path after a mount prefix,
+	// e.g. /opt/home/user/projects when ~/projects points there.
+	sep := string(filepath.Separator)
+	_, suffix, found := strings.Cut(dir+sep, home+sep)
+	if found {
+		actual, err := os.Stat(dir)
+		alias, aliasErr := os.Stat(filepath.Join(home, suffix))
+		if err == nil && aliasErr == nil && os.SameFile(actual, alias) {
+			return filepath.Join("~", suffix)
+		}
+	}
+	return dir
+}
+
+// Use terminal palette colors for measurements and weight for the active step.
+func formatStatus(dir, stage string, view treeView, elapsed time.Duration, memory string) string {
+	current := tview.Escape(stage)
+	if view.current != "" {
+		leaf := "[::b]" + tview.Escape(view.current) + "[::-]"
+		if view.current == stage {
+			current = leaf
+		} else {
+			current += " [::d]...[::-] " + leaf
+		}
+	}
+	if memory != "—" {
+		value, note, _ := strings.Cut(memory, " (")
+		memory = "[yellow]" + value + "[-]"
+		if note != "" {
+			memory += " [::i](" + note + "[::-]"
+		}
+	}
+	return fmt.Sprintf(" [aqua]%s[-]   %d/%d steps   [green]%s[-]   RAM %s   %s",
+		tview.Escape(dir), view.done, view.total, elapsed.Truncate(time.Second), memory, current)
+}
+
+// Center the shortcuts on the existing border, leaving one line cell between
+// labels. The most important shortcut stays visible as the terminal narrows.
+func drawKeyHints(screen tcell.Screen, left, y, width int, hints []string) {
+	var used, count int
+	for _, hint := range hints {
+		cells := tview.TaggedStringWidth(hint) + 2 // space on each side
+		if count > 0 {
+			cells++
+		}
+		if used+cells > width {
+			break
+		}
+		used += cells
+		count++
+	}
+	x := left + (width-used)/2
+	for _, hint := range hints[:count] {
+		_, cells := tview.Print(screen, " "+hint+" ", x, y, width, tview.AlignLeft, tcell.ColorDefault)
+		x += cells + 1
+	}
 }

@@ -8,15 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-03
+
 ### Added
 
-- The TUI status line starts with the build’s working directory and shows the top-level stage and current step as `stage ... step`.
+- Container actions using `run_stage` or `run_action` show the child buildfab's live steps and matrix jobs under the container action. Child steps join the planned total as their execution plans arrive.
+- The final TUI screen stays open after success or failure. Press Esc to return to the shell with the build's exit status, or F2 during execution to continue in the terminal.
 
-- Container actions using `run_stage` or `run_action` show the child buildfab’s live execution tree under their own step in the TUI.
+### Changed
+
+- The status line starts with the working directory, abbreviates the home directory to `~`, and shows the active step as `stage ... step`. Directory, elapsed time and RAM use distinct terminal colors. Keyboard shortcuts appear on the lower border.
+- Leaving the TUI replays the accumulated log in one pass, reducing the delay before terminal output resumes on long builds.
 
 ### Fixed
 
-- The TUI respects the terminal’s foreground and background, including light themes. Selected text uses reverse video.
+- The DAG follows executor events independently of log scrolling and selection. End returns the log to live output and brings the active step into view.
+- The TUI respects the terminal's foreground and background colors on light and dark themes. Selected log text uses reverse video.
 
 ## [0.34.0] - 2026-12-02
 

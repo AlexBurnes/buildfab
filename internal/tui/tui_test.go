@@ -8,6 +8,9 @@ import (
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -100,6 +103,39 @@ type clipboardScreen struct {
 
 func (s clipboardScreen) SetClipboard(data []byte) { s.copied <- string(data) }
 
+func waitForRow(t *testing.T, app *tview.Application, screen tcell.Screen, word string) int {
+	// Inspect cells on the UI goroutine so the race detector also covers redraws.
+	findRow := func(word string) int {
+		row := -1
+		app.QueueUpdate(func() {
+			w, h := screen.Size()
+			for y := 0; y < h; y++ {
+				var line strings.Builder
+				for x := 0; x < w; x++ {
+					r, _, _, _ := screen.GetContent(x, y)
+					line.WriteRune(r)
+				}
+				if strings.Contains(line.String(), word) {
+					row = y
+					return
+				}
+			}
+		})
+		return row
+	}
+
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if row := findRow(word); row >= 0 {
+			return row
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("missing row %q", word)
+	return -1
+}
+
 func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 	screen := clipboardScreen{tcell.NewSimulationScreen("UTF-8"), make(chan string, 1)}
 	app := tview.NewApplication().SetScreen(screen)
@@ -121,38 +157,10 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 		}, app)
 	}()
 	<-ready
-	// Inspect cells on the UI goroutine so the race detector also covers redraws.
-	findRow := func(word string) int {
-		row := -1
-		app.QueueUpdate(func() {
-			w, h := screen.Size()
-			for y := 0; y < h; y++ {
-				var line strings.Builder
-				for x := 0; x < w; x++ {
-					r, _, _, _ := screen.GetContent(x, y)
-					line.WriteRune(r)
-				}
-				if strings.Contains(line.String(), word) {
-					row = y
-					return
-				}
-			}
-		})
-		return row
+	awaitRow := func(word string) int { return waitForRow(t, app, screen, word) }
+	if y := awaitRow("Esc close ─ Failed"); y != 13 {
+		t.Fatalf("key hints on row %d, want bottom edge of 14-row screen", y)
 	}
-	awaitRow := func(word string) int {
-		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
-			if row := findRow(word); row >= 0 {
-				return row
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		t.Fatalf("missing row %q", word)
-		return -1
-	}
-	awaitRow("Failed ·")
 	for i := 0; i < 8; i++ {
 		screen.InjectKey(tcell.KeyPgUp, 0, 0)
 	}
@@ -173,15 +181,33 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 			t.Fatalf("clipboard %q", got)
 		}
 	}
-	// Inspect the rendered frame: every cell uses the terminal background. Only
-	// the failed job uses a palette foreground, and selection reverses the defaults.
+	// Inspect the frame, terminal background, and selection style.
 	app.QueueUpdate(func() {
 		width, height := screen.Size()
+		runeAt := func(x, y int) rune {
+			r, _, _, _ := screen.GetContent(x, y)
+			return r
+		}
+		var top []rune
+		for x := 0; x < width; x++ {
+			top = append(top, runeAt(x, 0))
+		}
+		divider := slices.Index(top, '┬')
+		if divider < 0 || runeAt(divider, 1) != '│' || runeAt(divider, height-3) != '┴' ||
+			runeAt(0, 0) != '┌' || runeAt(width-1, 0) != '┐' ||
+			runeAt(divider-1, 1) == '│' || runeAt(divider+1, 1) == '│' {
+			t.Errorf("expected a single thin divider joining both borders, top %q", string(top))
+		}
+		if runeAt(0, height-3) != '├' || runeAt(width-1, height-3) != '┤' ||
+			runeAt(0, height-2) != '│' || runeAt(width-1, height-2) != '│' ||
+			runeAt(0, height-1) != '└' || runeAt(width-1, height-1) != '┘' {
+			t.Error("status should span the grid inside a joined frame")
+		}
 		for y := 0; y < height; y++ {
 			for x := 0; x < width; x++ {
 				_, _, style, _ := screen.GetContent(x, y)
 				fg, bg, _ := style.Decompose()
-				if bg != tcell.ColorDefault || (fg != tcell.ColorDefault && fg != tcell.ColorRed) {
+				if bg != tcell.ColorDefault || (y != height-2 && fg != tcell.ColorDefault && fg != tcell.ColorRed) {
 					t.Errorf("cell (%d,%d) overrides terminal theme: fg=%v bg=%v", x, y, fg, bg)
 					return
 				}
@@ -192,7 +218,7 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 			t.Errorf("selection style = %v, want reverse video", selected)
 		}
 	})
-	screen.InjectKey(tcell.KeyEnter, 0, 0)
+	screen.InjectKey(tcell.KeyEscape, 0, 0)
 	<-finished
 	if strings.Contains(console.String(), " DAG ") || !strings.Contains(console.String(), "history59") {
 		t.Fatal("incorrect transcript")
@@ -248,6 +274,122 @@ func TestInteractiveDetachAndExternalCancellation(t *testing.T) {
 		case <-time.After(4 * time.Second):
 			cancel()
 			t.Fatal("terminal did not close")
+		}
+	}
+}
+
+func TestLiveHistoryAndProgress(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	app := tview.NewApplication().SetScreen(screen)
+	screen.SetSize(100, 14)
+	opts := buildfab.DefaultSimpleRunOptions()
+	var console bytes.Buffer
+	opts.Output, opts.ErrorOutput = &console, &console
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- interactive(ctx, "stage", opts, func(ctx context.Context) error {
+			for i := 0; i < 50; i++ {
+				fmt.Fprintf(opts.Output, "history%02d\n", i)
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		}, app)
+	}()
+	defer func() { cancel(); <-done }()
+	waitForRow(t, app, screen, "history49")
+	screen.InjectKey(tcell.KeyUp, 0, 0)
+	for i := 0; i < 8; i++ {
+		screen.InjectKey(tcell.KeyPgUp, 0, 0)
+	}
+	waitForRow(t, app, screen, "history00")
+
+	// Start a container child with no corresponding log write.
+	observer := opts.Progress.(*progress)
+	observer.StepProgress(nil, buildfab.StepStatusRunning)
+	receive := observer.ContainerProgress(nil, "child")
+	receive(`{"label":"child","state":"running","children":[{"label":"silent","state":"running","step":true}]}`)
+	waitForRow(t, app, screen, "▶ silent")
+	waitForRow(t, app, screen, "history00")
+
+	fmt.Fprintln(opts.Output, "new-during-history")
+	// Page forward through output written after scrolling up, without pressing End.
+	for i := 0; i < 10; i++ {
+		screen.InjectKey(tcell.KeyPgDn, 0, 0)
+	}
+	waitForRow(t, app, screen, "new-during-history")
+	screen.InjectKey(tcell.KeyUp, 0, 0)
+	fmt.Fprintln(opts.Output, "before-end")
+	screen.InjectKey(tcell.KeyEnd, 0, 0)
+	waitForRow(t, app, screen, "before-end")
+	fmt.Fprintln(opts.Output, "same-step-tail")
+	waitForRow(t, app, screen, "same-step-tail")
+}
+
+func TestStatusPaletteAndLiteralNames(t *testing.T) {
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(120, 1)
+	bar := tview.NewTextView().SetWrap(false).SetDynamicColors(true)
+	bar.SetBackgroundColor(tcell.ColorDefault)
+	bar.SetTextStyle(tcell.StyleDefault)
+	bar.SetRect(0, 0, 120, 1)
+	bar.SetText(formatStatus("/src/[red]", "build", treeView{current: "compile[blue]", done: 1, total: 3}, 7*time.Second, "12.5 MiB (partial)"))
+	bar.Draw(screen)
+	var row strings.Builder
+	for x := 0; x < 120; x++ {
+		r, _, _, _ := screen.GetContent(x, 0)
+		row.WriteRune(r)
+	}
+	for _, tc := range []struct {
+		word  string
+		fg    tcell.Color
+		attrs tcell.AttrMask
+	}{
+		{"/src/[red]", tcell.ColorAqua, 0}, {"1/3 steps", tcell.ColorDefault, 0},
+		{"7s", tcell.ColorGreen, 0}, {"RAM", tcell.ColorDefault, 0}, {"12.5 MiB", tcell.ColorYellow, 0},
+		{"(partial)", tcell.ColorDefault, tcell.AttrItalic}, {"build", tcell.ColorDefault, 0}, {"compile[blue]", tcell.ColorDefault, tcell.AttrBold},
+	} {
+		x := strings.Index(row.String(), tc.word)
+		if x < 0 {
+			t.Fatalf("missing %q in %q", tc.word, row.String())
+		}
+		for i := range tc.word {
+			_, _, style, _ := screen.GetContent(x+i, 0)
+			fg, bg, attrs := style.Decompose()
+			if fg != tc.fg || bg != tcell.ColorDefault || attrs != tc.attrs {
+				t.Errorf("%s: style %v", tc.word, style)
+				break
+			}
+		}
+	}
+}
+
+func TestHomeRelativePath(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home", "user")
+	physical := filepath.Join(base, "mnt", home)
+	project := filepath.Join(physical, "projects")
+	for _, path := range []string{home, project, filepath.Join(physical, "other")} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(project, filepath.Join(home, "projects")); err != nil {
+		t.Skip(err)
+	}
+	for dir, want := range map[string]string{
+		home:                                   "~",
+		filepath.Join(home, "projects", "app"): filepath.Join("~", "projects", "app"),
+		home + "2":                             home + "2",
+		project:                                filepath.Join("~", "projects"),
+		filepath.Join(physical, "other"):       filepath.Join(physical, "other"),
+	} {
+		if got := homeRelativePath(dir, home); got != want {
+			t.Errorf("homeRelativePath(%q, %q) = %q, want %q", dir, home, got, want)
 		}
 	}
 }
