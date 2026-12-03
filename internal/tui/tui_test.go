@@ -173,7 +173,7 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 	// If selection failed Ctrl+C cancels. Avoid waiting on a stopped event loop.
 	select {
 	case <-finished:
-		t.Fatal("copy cancelled the build")
+		t.Fatal("copy canceled the build")
 	case <-time.After(3 * time.Second):
 		t.Fatal("copy did not reach clipboard")
 	case got := <-screen.copied:
@@ -196,11 +196,13 @@ func TestMouseCopiesMultilineHistoryWithoutTree(t *testing.T) {
 		if divider < 0 || runeAt(divider, 1) != '│' || runeAt(divider, height-3) != '┴' ||
 			runeAt(0, 0) != '┌' || runeAt(width-1, 0) != '┐' ||
 			runeAt(divider-1, 1) == '│' || runeAt(divider+1, 1) == '│' {
+
 			t.Errorf("expected a single thin divider joining both borders, top %q", string(top))
 		}
 		if runeAt(0, height-3) != '├' || runeAt(width-1, height-3) != '┤' ||
 			runeAt(0, height-2) != '│' || runeAt(width-1, height-2) != '│' ||
 			runeAt(0, height-1) != '└' || runeAt(width-1, height-1) != '┘' {
+
 			t.Error("status should span the grid inside a joined frame")
 		}
 		for y := 0; y < height; y++ {

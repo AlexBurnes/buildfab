@@ -26,8 +26,10 @@ func Listen(ctx context.Context, consume func(string)) context.Context {
 
 // Token is empty for ordinary container commands.
 func Token(ctx context.Context) string {
-	r, _ := ctx.Value(key{}).(receiver)
-	return r.token
+	if r, ok := ctx.Value(key{}).(receiver); ok {
+		return r.token
+	}
+	return ""
 }
 
 // Prefix identifies a single JSON record written by the child process.

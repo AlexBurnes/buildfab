@@ -506,7 +506,7 @@ func runStageDirect(cmd *cobra.Command, args []string) error {
 	// Check if running a specific step
 	if len(args) == 2 {
 		stepName := args[1]
-		err := tui.Run(ctx, tuiMode, stepName, opts, func(ctx context.Context) error {
+		err = tui.Run(ctx, tuiMode, stepName, opts, func(ctx context.Context) error {
 			return runner.RunStageStep(ctx, stageName, stepName)
 		})
 		if err != nil {

@@ -24,11 +24,11 @@ func TestWorkloadLifetime(t *testing.T) {
 	done2()
 	stop := TrackProcess(ctx, os.Getpid())
 	m.sample(ctx)
-	if runtime.GOOS == "linux" && m.Display() == "—" {
+	if runtime.GOOS == linuxOS && m.Display() == noSample {
 		t.Fatal("missing process RSS")
 	}
 	stop()
-	if m.Display() != "—" {
+	if m.Display() != noSample {
 		t.Fatal("stale sample")
 	}
 }

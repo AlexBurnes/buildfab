@@ -77,8 +77,8 @@ func TestChildReporterFiltersFramesButKeepsStderr(t *testing.T) {
 	defer reader.Close()
 	drained := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(containerprogress.Stderr(ctx, &buffered, &sink), reader)
-		drained <- err
+		_, copyErr := io.Copy(containerprogress.Stderr(ctx, &buffered, &sink), reader)
+		drained <- copyErr
 	}()
 	opts.ErrorOutput = writer
 	err = reportContainer(ctx, containerprogress.Token(ctx), "compiler-build", opts, func(context.Context) error {
@@ -100,8 +100,8 @@ func TestChildReporterFiltersFramesButKeepsStderr(t *testing.T) {
 		return fmt.Errorf("failed")
 	})
 	writer.Close()
-	if err := <-drained; err != nil {
-		t.Fatal(err)
+	if copyErr := <-drained; copyErr != nil {
+		t.Fatal(copyErr)
 	}
 
 	sink.Flush()

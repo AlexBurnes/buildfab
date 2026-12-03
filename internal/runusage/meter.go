@@ -13,6 +13,11 @@ import (
 	"time"
 )
 
+const (
+	linuxOS  = "linux"
+	noSample = "—"
+)
+
 // Meter tracks only workloads launched with its context.
 type Meter struct {
 	mu         sync.Mutex
@@ -79,7 +84,7 @@ func (m *Meter) Display() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.display == "" {
-		return "—"
+		return noSample
 	}
 	return m.display
 }
@@ -116,8 +121,11 @@ func (m *Meter) sample(ctx context.Context) {
 		count += len(names)
 		sub, cancel := context.WithTimeout(ctx, 3*time.Second)
 		args := append([]string{"stats", "--no-stream", "--format", "{{.MemUsage}}"}, names...)
-		out, _ := exec.CommandContext(sub, engine, args...).Output()
+		out, err := exec.CommandContext(sub, engine, args...).Output()
 		cancel()
+		if err != nil && len(out) == 0 {
+			continue
+		}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			if n, ok := memoryBytes(strings.SplitN(line, "/", 2)[0]); ok {
 				total += n
@@ -154,10 +162,17 @@ func memoryBytes(input string) (uint64, bool) {
 
 // Read each Linux process once. Parent and child may share resident pages.
 func processMemory(roots map[int]bool) (bytes uint64, measured int) {
-	if len(roots) == 0 || runtime.GOOS != "linux" {
+	if len(roots) == 0 || runtime.GOOS != linuxOS {
 		return
 	}
-	entries, _ := os.ReadDir("/proc")
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return
+	}
+	pageSize := os.Getpagesize()
+	if pageSize <= 0 {
+		return
+	}
 	children := make(map[int][]int)
 	pages := make(map[int]uint64)
 	for _, entry := range entries {
@@ -200,7 +215,7 @@ func processMemory(roots map[int]bool) (bytes uint64, measured int) {
 		if !ok {
 			continue
 		}
-		bytes += rss * uint64(os.Getpagesize())
+		bytes += rss * uint64(pageSize)
 		delete(pages, pid)
 		stack = append(stack, children[pid]...)
 	}

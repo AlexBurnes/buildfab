@@ -15,7 +15,7 @@ func (p *progress) ContainerProgress(step *buildfab.ExecutableStep, target strin
 	p.Lock()
 	parent := p.steps[step]
 	if parent != nil {
-		parent.Children = []*node{{Label: target, State: "pending"}}
+		parent.Children = []*node{{Label: target, State: statePending}}
 		p.notifyLocked()
 	}
 	p.Unlock()
@@ -53,7 +53,7 @@ func reportContainer(ctx context.Context, token, name string, opts *buildfab.Sim
 	var revision uint64
 	send := func(state string) {
 		model.Lock()
-		if state == "running" && model.revision == revision {
+		if state == stateRunning && model.revision == revision {
 			model.Unlock()
 			return
 		}
@@ -74,7 +74,7 @@ func reportContainer(ctx context.Context, token, name string, opts *buildfab.Sim
 		for {
 			select {
 			case <-model.changed:
-				send("running")
+				send(stateRunning)
 			case <-stop:
 				return
 			}
@@ -86,7 +86,7 @@ func reportContainer(ctx context.Context, token, name string, opts *buildfab.Sim
 	model.finish(err != nil)
 	state := "ok"
 	if err != nil {
-		state = "error"
+		state = stateError
 	}
 	send(state)
 	return err

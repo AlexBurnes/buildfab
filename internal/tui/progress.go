@@ -10,6 +10,13 @@ import (
 	"github.com/rivo/tview"
 )
 
+const (
+	stateRunning = "running"
+	stateError   = "error"
+	stateSkipped = "skipped"
+	statePending = "pending"
+)
+
 type node struct {
 	Label        string  `json:"label"`
 	Dependencies string  `json:"deps,omitempty"`
@@ -28,7 +35,7 @@ type progress struct {
 }
 
 func newProgress(name string) *progress {
-	direct := &node{Label: name, State: "pending", Step: true}
+	direct := &node{Label: name, State: statePending, Step: true}
 	return &progress{changed: make(chan struct{}, 1), roots: []*node{direct}, steps: map[*buildfab.ExecutableStep]*node{nil: direct}}
 }
 
@@ -42,7 +49,7 @@ func (p *progress) notifyLocked() {
 }
 
 func (n *node) setState(state string) {
-	if state == "running" && n.State != state {
+	if state == stateRunning && n.State != state {
 		n.Started = time.Now().UnixNano()
 	}
 	n.State = state
@@ -55,7 +62,7 @@ func (p *progress) Plan(d *buildfab.HierarchicalDAG) {
 	p.steps = make(map[*buildfab.ExecutableStep]*node)
 	var copyJob func(*buildfab.JobNode) *node
 	copyJob = func(j *buildfab.JobNode) *node {
-		n := &node{Label: j.DisplayName, State: "pending"}
+		n := &node{Label: j.DisplayName, State: statePending}
 		p.jobs[j] = n
 		var deps []string
 		for _, id := range j.Dependencies {
@@ -73,7 +80,7 @@ func (p *progress) Plan(d *buildfab.HierarchicalDAG) {
 		if len(n.Children) == 0 {
 			for i := range j.Steps {
 				step := &j.Steps[i]
-				leaf := &node{Label: step.DisplayName, State: "pending", Step: true}
+				leaf := &node{Label: step.DisplayName, State: statePending, Step: true}
 				p.steps[step] = leaf
 				n.Children = append(n.Children, leaf)
 			}
@@ -101,17 +108,17 @@ func (p *progress) JobProgress(j *buildfab.JobNode, status buildfab.JobExecution
 // The executor can finish a parent without emitting events for every descendant.
 func (n *node) skipPending() {
 	for _, child := range n.Children {
-		if child.State == "pending" {
-			child.State = "skipped"
+		if child.State == statePending {
+			child.State = stateSkipped
 		}
 		child.skipPending()
 	}
 }
 func (n *node) closeUnfinished(parentState string) {
 	switch n.State {
-	case "pending":
-		n.State = "skipped"
-	case "running":
+	case statePending:
+		n.State = stateSkipped
+	case stateRunning:
 		n.State = parentState
 	}
 	for _, child := range n.Children {
@@ -138,15 +145,15 @@ func (p *progress) finish(failed bool) {
 	defer p.Unlock()
 	// Fail-fast and skipped parent jobs leave descendants without a terminal callback.
 	for _, n := range p.jobs {
-		if n.State == "pending" {
-			n.State = "skipped"
+		if n.State == statePending {
+			n.State = stateSkipped
 		}
 	}
 	for key, n := range p.steps {
-		if n.State == "pending" || n.State == "running" {
-			n.State = "skipped"
+		if n.State == statePending || n.State == stateRunning {
+			n.State = stateSkipped
 			if key == nil && failed {
-				n.State = "error"
+				n.State = stateError
 			}
 		}
 	}
@@ -154,8 +161,8 @@ func (p *progress) finish(failed bool) {
 }
 
 var marks = map[string]string{
-	"pending": "[::d]○", "running": "[::b]▶", "ok": "[green]✓", "error": "[red::b]✗",
-	"warn": "[yellow]!", "partial": "[yellow]◐", "skipped": "[::d]↷", "skipped_condition": "[::d]↷",
+	statePending: "[::d]○", stateRunning: "[::b]▶", "ok": "[green]✓", stateError: "[red::b]✗",
+	"warn": "[yellow]!", "partial": "[yellow]◐", stateSkipped: "[::d]↷", "skipped_condition": "[::d]↷",
 }
 
 type treeView struct {
@@ -175,7 +182,7 @@ func (p *progress) view(previous treeView) treeView {
 	count = func(n *node) {
 		if n.Step {
 			v.total++
-			if n.State != "pending" && n.State != "running" {
+			if n.State != statePending && n.State != stateRunning {
 				v.done++
 			}
 		}
@@ -192,14 +199,15 @@ func (p *progress) view(previous treeView) treeView {
 	var draw func(*node, string)
 	draw = func(n *node, indent string) {
 		leaf := len(n.Children) == 0
-		if n.State == "running" && (focus == nil ||
+		if n.State == stateRunning && (focus == nil ||
 			(leaf && len(focus.Children) > 0) ||
 			(leaf == (len(focus.Children) == 0) && n.Started > focus.Started)) {
+
 			focus = n
 			v.current = n.Label
 			v.row = line
 		}
-		expanded := n.State == "running" || n.State == "error" || n.State == "warn" || n.State == "partial"
+		expanded := n.State == stateRunning || n.State == stateError || n.State == "warn" || n.State == "partial"
 		branch := ""
 		if len(n.Children) > 0 {
 			if expanded {

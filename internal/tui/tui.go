@@ -28,6 +28,7 @@ func Run(ctx context.Context, enabled bool, name string, opts *buildfab.SimpleRu
 	}
 	if !enabled || os.Getenv("TERM") == "dumb" || !term.IsTerminal(int(os.Stdin.Fd())) ||
 		!term.IsTerminal(int(os.Stdout.Fd())) || !term.IsTerminal(int(os.Stderr.Fd())) {
+
 		return run(ctx)
 	}
 	return interactive(ctx, name, opts, run, tview.NewApplication())
@@ -266,7 +267,6 @@ func interactive(ctx context.Context, name string, opts *buildfab.SimpleRunOptio
 			if finished {
 				refresh()
 			}
-
 		}
 		return nil // The log is read-only.
 	})
