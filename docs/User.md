@@ -4,10 +4,12 @@
 
 This directory contains user-facing documentation for buildfab - a Go-based CLI and library for executing DAG-based automation workflows with matrix builds, parallel execution, and container support.
 
-**Current Version**: v0.32.0
+**Current Version**: v0.35.1
 
 ## Quick Links
 
+- [Interactive builds (`--tui`)](Terminal-interface.md) — follow container steps, inspect memory usage and copy errors from the build log.
+- [Changelog](../CHANGELOG.md) — changes by version.
 - [Installation & Getting Started](../README.md)
 - [Release Announcement](Release-announcement.md) - What's new in v0.32.0
 - [Project Specification](User/Project-specification.md) - Complete feature reference

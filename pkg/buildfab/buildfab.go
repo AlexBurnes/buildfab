@@ -1,8 +1,10 @@
 package buildfab
 
 import (
-	"bufio"
+	"github.com/AlexBurnes/buildfab/internal/lineoutput"
 	"context"
+	"github.com/AlexBurnes/buildfab/internal/containerprogress"
+	"github.com/AlexBurnes/buildfab/internal/runusage"
 	"fmt"
 	"io"
 	"os"
@@ -208,6 +210,8 @@ func (s Status) String() string {
 
 // RunOptions configures stage execution
 type RunOptions struct {
+	progress ProgressObserver
+	progressStep *ExecutableStep
 	ConfigPath         string            // Path to project.yml (default: ".project.yml")
 	MaxParallel        int               // Maximum parallel execution (default: CPU count)
 	VerboseLevel       int               // Verbosity level: 0=quiet, 1=-v, 2=-vv, 3=-vvv
@@ -3305,7 +3309,7 @@ func (r *Runner) runCustomAction(ctx context.Context, action Action) error {
 		cmd.Stderr = &stderr
 		
 		// Execute command
-		err = cmd.Run()
+		err = runusage.Run(ctx, cmd)
 		
 		// Store buffered output for potential error display
 		if r.opts.StepCallback != nil {
@@ -3326,65 +3330,25 @@ func (r *Runner) runCustomAction(ctx context.Context, action Action) error {
 
 // executeCommandWithStreaming executes a command with real-time output streaming
 func (r *Runner) executeCommandWithStreaming(ctx context.Context, cmd *exec.Cmd, actionName string) error {
-	// Create pipes for stdout and stderr
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("failed to create stdout pipe: %w", err)
-	}
-	
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("failed to create stderr pipe: %w", err)
-	}
-	
-	// Start the command
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start command: %w", err)
-	}
-	
-	// Create channels for goroutine communication
-	done := make(chan error, 1)
-	
-	// Stream stdout
-	go func() {
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-			line := scanner.Text()
-			
-			// Call step output callback if provided - this handles the printing
-			if r.opts.StepCallback != nil {
-				r.opts.StepCallback.OnStepOutput(ctx, actionName, line)
-			}
+	emit := func(line string) {
+		if r.opts.StepCallback != nil {
+			r.opts.StepCallback.OnStepOutput(ctx, actionName, line)
 		}
-	}()
-	
-	// Stream stderr
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			line := scanner.Text()
-			
-			// Call step output callback if provided - this handles the printing
-			if r.opts.StepCallback != nil {
-				r.opts.StepCallback.OnStepOutput(ctx, actionName, line)
-			}
-		}
-	}()
-	
-	// Wait for command completion
-	go func() {
-		done <- cmd.Wait()
-	}()
-	
-	// Wait for either completion or context cancellation
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		// Kill the command if context is cancelled
-		cmd.Process.Kill()
+	}
+	stdout, stderr := &lineoutput.Writer{Line: emit}, &lineoutput.Writer{Line: emit}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	cmd.WaitDelay = time.Second
+	err := runusage.Run(ctx, cmd)
+	// A successful shell can leave a background child holding the output pipe.
+	if err == exec.ErrWaitDelay {
+		err = nil
+	}
+	stdout.Flush()
+	stderr.Flush()
+	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	return err
 }
 
 // runContainerAction executes an action inside a container
@@ -3412,6 +3376,17 @@ func (r *Runner) runContainerAction(ctx context.Context, action Action) (Result,
 	
 	// Container command display is now handled by the ordered output manager in showStepStart
 	// This ensures proper ordering of output for matrix steps that run sequentially
+
+	// The containing step identifies the correct branch even when display names repeat.
+	if observer, ok := r.opts.progress.(containerProgressObserver); ok {
+		target := interpolatedAction.Container.RunAction
+		if target == "" {
+			target = interpolatedAction.Container.RunStage
+		}
+		if target != "" {
+			ctx = containerprogress.Listen(ctx, observer.ContainerProgress(r.opts.progressStep, target))
+		}
+	}
 
 	// Create container runner with specified engine or default
 	var runner *containerRunner.ContainerRunner

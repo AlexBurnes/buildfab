@@ -11,6 +11,7 @@ import (
     "strings"
     "time"
 
+    "github.com/AlexBurnes/buildfab/internal/containerprogress"
     "github.com/AlexBurnes/buildfab/pkg/buildfab/container"
 )
 
@@ -56,7 +57,7 @@ func (r *ContainerRunner) RunAction(ctx context.Context, config container.Contai
         config.CPU, config.Memory, config.Network, config.Workdir)
 
     // Prepare container configuration for run_action or run_stage
-    preparedConfig, err := r.PrepareContainerConfig(config, configFile)
+    preparedConfig, err := r.prepareContainerConfig(config, configFile, containerprogress.Token(ctx))
     if err != nil {
         return nil, err
     }
@@ -78,7 +79,7 @@ func (r *ContainerRunner) RunAction(ctx context.Context, config container.Contai
 // RunActionWithCallback executes a container action with streaming output callback
 func (r *ContainerRunner) RunActionWithCallback(ctx context.Context, config container.ContainerConfig, configFile string, outputCallback func(string)) (*container.ContainerResult, error) {
     // Prepare container configuration for run_action or run_stage
-    preparedConfig, err := r.PrepareContainerConfig(config, configFile)
+    preparedConfig, err := r.prepareContainerConfig(config, configFile, containerprogress.Token(ctx))
     if err != nil {
         return nil, err
     }
@@ -109,6 +110,10 @@ func (r *ContainerRunner) SetBuildfabPath(path string) {
 
 // PrepareContainerConfig prepares the container configuration for run_action or run_stage
 func (r *ContainerRunner) PrepareContainerConfig(config container.ContainerConfig, configFile string) (container.ContainerConfig, error) {
+    return r.prepareContainerConfig(config, configFile, "")
+}
+
+func (r *ContainerRunner) prepareContainerConfig(config container.ContainerConfig, configFile, token string) (container.ContainerConfig, error) {
     // Create a copy of the config
     preparedConfig := config
 
@@ -180,6 +185,11 @@ func (r *ContainerRunner) PrepareContainerConfig(config container.ContainerConfi
 
         // Build command using the actual binary name (not hardcoded "buildfab")
         // This allows pre-push, test-api, or any app embedding buildfab to work
+        if token != "" {
+            // Use the reporting binary even when the image already has buildfab on PATH.
+            mounted := filepath.Join("/tmp", tempBinDirName, binName)
+            binName = containerprogress.Env + "=" + token + " '" + strings.ReplaceAll(mounted, "'", "'\\''") + "'"
+        }
         var command string
         if config.RunAction != "" {
             command = fmt.Sprintf(`%s -c %s action %s %s`, binName, configFilePath, config.RunAction, verbosityFlags)

@@ -38,14 +38,14 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/.conan2
-        key: conan2-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
+        key: conan-2.22.0-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
         restore-keys: |
-          conan2-${{ runner.os }}-
+          conan-2.22.0-${{ runner.os }}-
 
     - name: Install Conan
       uses: conan-io/setup-conan@v1
       with:
-        version: "2.10.1"
+        version: "2.22.0"
 
     - name: Init Conan config & profile
       shell: bash
@@ -158,11 +158,8 @@ jobs:
 
     - name: Run linting
       run: |
-        # Install golangci-lint if not available
-        if ! command -v golangci-lint &> /dev/null; then
-          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.54.2
-        fi
-        golangci-lint run
+        curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v1.64.8/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v1.64.8
+        "$(go env GOPATH)/bin/golangci-lint" run
 
   package:
     name: Package and Test Distribution
@@ -194,14 +191,14 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/.conan2
-        key: conan2-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
+        key: conan-2.22.0-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
         restore-keys: |
-          conan2-${{ runner.os }}-
+          conan-2.22.0-${{ runner.os }}-
 
     - name: Install Conan
       uses: conan-io/setup-conan@v1
       with:
-        version: "2.10.1"
+        version: "2.22.0"
 
     - name: Init Conan config & profile
       shell: bash

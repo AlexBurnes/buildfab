@@ -2,7 +2,10 @@ name: Release
 
 on:
   push:
-    tags: ['v*.*.*']
+    # Public releases use an odd patch number (e.g. v0.35.1 or v0.35.11).
+    tags:
+      - 'v[0-9]+.[0-9]+.[13579]'
+      - 'v[0-9]+.[0-9]+.[0-9]+[13579]'
 
 permissions:
   contents: write
@@ -38,14 +41,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.conan2
-          key: conan2-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
+          key: conan-2.22.0-${{ runner.os }}-${{ hashFiles('**/conanfile.*', 'conan.lock') }}
           restore-keys: |
-            conan2-${{ runner.os }}-
+            conan-2.22.0-${{ runner.os }}-
 
       - name: Install Conan
         uses: conan-io/setup-conan@v1
         with:
-          version: "2.10.1"
+          version: "2.22.0"
 
       - name: Init Conan config & profile
         shell: bash

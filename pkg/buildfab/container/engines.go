@@ -3,11 +3,13 @@ package container
 import (
     "bufio"
     "context"
+    "github.com/AlexBurnes/buildfab/internal/containerprogress"
+	"github.com/AlexBurnes/buildfab/internal/runusage"
     "fmt"
     "io"
     "os/exec"
     "strings"
-    "syscall"
+    "github.com/AlexBurnes/buildfab/internal/lineoutput"
     "time"
 )
 
@@ -446,6 +448,8 @@ func (d *dockerEngineImpl) RunContainer(ctx context.Context, config ContainerCon
 func (d *dockerEngineImpl) RunContainerWithCallback(ctx context.Context, config ContainerConfig, outputCallback func(string), stdin io.Reader) (*ContainerResult, error) {
     // Build docker run command (same as RunContainer)
     args := []string{"run", "--rm"}
+	args, release := runusage.Container(ctx, d.binary, args)
+	defer release()
 
     // Working directory is handled via cd command in the shell, not via -w option
 
@@ -535,85 +539,24 @@ func (d *dockerEngineImpl) RunContainerWithCallback(ctx context.Context, config 
     // Set stdin: use provided stdin or nil for non-interactive mode
     cmd.Stdin = stdin
 
-    // Set up streaming pipes
-    stdout, err := cmd.StdoutPipe()
-    if err != nil {
-        return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
-    }
-
-    stderr, err := cmd.StderrPipe()
-    if err != nil {
-        return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
-    }
-
-    // Start the command
+    // Keep the full result and deliver complete lines to the live log.
+    var output, errorOutput strings.Builder
+    stdout, stderr := &lineoutput.Writer{Line: outputCallback}, &lineoutput.Writer{Line: outputCallback}
+    cmd.Stdout = io.MultiWriter(&output, stdout)
+    cmd.Stderr = containerprogress.Stderr(ctx, &errorOutput, stderr)
+    cmd.WaitDelay = time.Second
     if err := cmd.Start(); err != nil {
         return nil, fmt.Errorf("failed to start command: %w", err)
     }
-
-    // Stream output in real-time
-    var output strings.Builder
-    var errorOutput strings.Builder
-
-    // Channel to signal when streaming is complete
-    done := make(chan struct{})
-
-    // Stream stdout
-    go func() {
-        defer func() { done <- struct{}{} }()
-        scanner := bufio.NewScanner(stdout)
-        for scanner.Scan() {
-            line := scanner.Text()
-            output.WriteString(line + "\n")
-            // Send to callback for real-time display
-            if outputCallback != nil {
-                outputCallback(line)
-            }
-        }
-    }()
-
-    // Stream stderr
-    go func() {
-        defer func() { done <- struct{}{} }()
-        scanner := bufio.NewScanner(stderr)
-        for scanner.Scan() {
-            line := scanner.Text()
-            errorOutput.WriteString(line + "\n")
-            // Send to callback for real-time display
-            if outputCallback != nil {
-                outputCallback(line)
-            }
-        }
-    }()
-
-    // Wait for command to complete or context cancellation
-    cmdDone := make(chan error, 1)
-    go func() {
-        cmdDone <- cmd.Wait()
-    }()
-
-    var cmdErr error
-    select {
-    case cmdErr = <-cmdDone:
-        // Command completed normally
-    case <-ctx.Done():
-        // Context cancelled - kill the process aggressively
-        if cmd.Process != nil {
-            // First, try to kill the process group to stop all child processes
-            cmd.Process.Signal(syscall.SIGTERM)
-            
-            // Give it a brief moment to terminate gracefully
-            time.Sleep(100 * time.Millisecond)
-            
-            // Then force kill if still running
-            cmd.Process.Kill()
-        }
+    cmdErr := cmd.Wait()
+    if cmdErr == exec.ErrWaitDelay {
+        cmdErr = nil // The command exited successfully with an inherited pipe still open.
+    }
+    stdout.Flush()
+    stderr.Flush()
+    if ctx.Err() != nil {
         cmdErr = ctx.Err()
     }
-
-    // Wait for both streaming goroutines to finish
-    <-done
-    <-done
 
     result := &ContainerResult{
         ContainerID: "docker-container", // Placeholder
@@ -1067,6 +1010,8 @@ func (p *podmanEngineImpl) RunContainer(ctx context.Context, config ContainerCon
 func (p *podmanEngineImpl) RunContainerWithCallback(ctx context.Context, config ContainerConfig, outputCallback func(string), stdin io.Reader) (*ContainerResult, error) {
     // Build podman run command (same as RunContainer)
     args := []string{"run", "--rm"}
+	args, release := runusage.Container(ctx, p.binary, args)
+	defer release()
 
     // Working directory is handled via cd command in the shell, not via -w option
 
@@ -1150,85 +1095,24 @@ func (p *podmanEngineImpl) RunContainerWithCallback(ctx context.Context, config 
     // Set stdin: use provided stdin or nil for non-interactive mode
     cmd.Stdin = stdin
 
-    // Set up streaming pipes
-    stdout, err := cmd.StdoutPipe()
-    if err != nil {
-        return nil, fmt.Errorf("failed to create stdout pipe: %w", err)
-    }
-
-    stderr, err := cmd.StderrPipe()
-    if err != nil {
-        return nil, fmt.Errorf("failed to create stderr pipe: %w", err)
-    }
-
-    // Start the command
+    // Keep the full result and deliver complete lines to the live log.
+    var output, errorOutput strings.Builder
+    stdout, stderr := &lineoutput.Writer{Line: outputCallback}, &lineoutput.Writer{Line: outputCallback}
+    cmd.Stdout = io.MultiWriter(&output, stdout)
+    cmd.Stderr = containerprogress.Stderr(ctx, &errorOutput, stderr)
+    cmd.WaitDelay = time.Second
     if err := cmd.Start(); err != nil {
         return nil, fmt.Errorf("failed to start command: %w", err)
     }
-
-    // Stream output in real-time
-    var output strings.Builder
-    var errorOutput strings.Builder
-
-    // Channel to signal when streaming is complete
-    done := make(chan struct{})
-
-    // Stream stdout
-    go func() {
-        defer func() { done <- struct{}{} }()
-        scanner := bufio.NewScanner(stdout)
-        for scanner.Scan() {
-            line := scanner.Text()
-            output.WriteString(line + "\n")
-            // Send to callback for real-time display
-            if outputCallback != nil {
-                outputCallback(line)
-            }
-        }
-    }()
-
-    // Stream stderr
-    go func() {
-        defer func() { done <- struct{}{} }()
-        scanner := bufio.NewScanner(stderr)
-        for scanner.Scan() {
-            line := scanner.Text()
-            errorOutput.WriteString(line + "\n")
-            // Send to callback for real-time display
-            if outputCallback != nil {
-                outputCallback(line)
-            }
-        }
-    }()
-
-    // Wait for command to complete or context cancellation
-    cmdDone := make(chan error, 1)
-    go func() {
-        cmdDone <- cmd.Wait()
-    }()
-
-    var cmdErr error
-    select {
-    case cmdErr = <-cmdDone:
-        // Command completed normally
-    case <-ctx.Done():
-        // Context cancelled - kill the process aggressively
-        if cmd.Process != nil {
-            // First, try to kill the process group to stop all child processes
-            cmd.Process.Signal(syscall.SIGTERM)
-            
-            // Give it a brief moment to terminate gracefully
-            time.Sleep(100 * time.Millisecond)
-            
-            // Then force kill if still running
-            cmd.Process.Kill()
-        }
+    cmdErr := cmd.Wait()
+    if cmdErr == exec.ErrWaitDelay {
+        cmdErr = nil // The command exited successfully with an inherited pipe still open.
+    }
+    stdout.Flush()
+    stderr.Flush()
+    if ctx.Err() != nil {
         cmdErr = ctx.Err()
     }
-
-    // Wait for both streaming goroutines to finish
-    <-done
-    <-done
 
     result := &ContainerResult{
         ContainerID: "podman-container", // Placeholder

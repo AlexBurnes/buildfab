@@ -4,7 +4,7 @@
 
 [![Go Version](https://img.shields.io/badge/go-1.23.1-blue.svg)](https://golang.org/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-green.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v0.32.1-orange.svg)](https://github.com/AlexBurnes/buildfab/releases)
+[![Release](https://img.shields.io/badge/release-v0.35.1-orange.svg)](https://github.com/AlexBurnes/buildfab/releases)
 
 
 ## Why buildfab?
@@ -328,6 +328,7 @@ buildfab provides several command-line options to control execution behavior:
 
 #### Output Control
 - **`-v, --verbose`**: Enable verbose output (default) - shows detailed command execution and output
+- **`--tui`** shows the build log beside a live execution tree, including nested container builds. Select log text and press Ctrl+C to copy it. After the build finishes, press Esc to return to the shell with the log in scrollback. [Terminal controls and memory reporting](docs/Terminal-interface.md)
 - **`-q, --quiet`**: Disable verbose output (silence mode) - shows only final results and summary
 - **`-d, --debug`**: Enable debug output for troubleshooting
 
