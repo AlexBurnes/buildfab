@@ -466,74 +466,58 @@ func TestExecutionPool_Statistics(t *testing.T) {
 
 // TestPoolManager_StopAll verifies that StopAll waits for all pools to complete
 func TestPoolManager_StopAll(t *testing.T) {
-	pm := NewPoolManager(4, context.Background())
-	
-	// Create matrix pools
-	pm.GetOrCreateMatrixPool("pool1", 2)
-	pm.GetOrCreateMatrixPool("pool2", 2)
-	
-	var executed int32
-	var wg sync.WaitGroup
-	
-	// Submit tasks to global pool
-	globalPool := pm.GetGlobalPool()
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		task := Task{
-			ID: fmt.Sprintf("global-task-%d", i),
-			Execute: func(ctx context.Context) error {
-				atomic.AddInt32(&executed, 1)
-				time.Sleep(20 * time.Millisecond)
-				return nil
-			},
-			OnComplete: func(err error) {
-				wg.Done()
-			},
-		}
-		globalPool.Submit(task)
+	// The deadline is a deadlock guard, not a measure of how long StopAll takes.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	const workers = 2
+	pm := NewPoolManager(workers, ctx)
+	pools := []*ExecutionPool{
+		pm.GetGlobalPool(),
+		pm.GetOrCreateMatrixPool("pool1", workers),
+		pm.GetOrCreateMatrixPool("pool2", workers),
 	}
-	
-	// Submit tasks to matrix pools
-	pool1 := pm.GetPool("pool1")
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		task := Task{
-			ID: fmt.Sprintf("pool1-task-%d", i),
-			Execute: func(ctx context.Context) error {
-				atomic.AddInt32(&executed, 1)
-				time.Sleep(20 * time.Millisecond)
-				return nil
-			},
-			OnComplete: func(err error) {
-				wg.Done()
-			},
+	want := len(pools) * workers
+	started := make(chan struct{}, want)
+	var completed int32
+
+	for _, pool := range pools {
+		for i := 0; i < workers; i++ {
+			err := pool.Submit(Task{
+				ID: fmt.Sprintf("%s-task-%d", pool.GetName(), i),
+				Execute: func(ctx context.Context) error {
+					started <- struct{}{}
+					<-ctx.Done()
+					return nil
+				},
+				OnComplete: func(err error) {
+					if err == nil {
+						atomic.AddInt32(&completed, 1)
+					}
+				},
+			})
+			if err != nil {
+				t.Fatalf("submit to %s: %v", pool.GetName(), err)
+			}
 		}
-		pool1.Submit(task)
 	}
-	
-	// Give tasks time to start executing
-	time.Sleep(5 * time.Millisecond)
-	
-	// StopAll should wait for all tasks to complete
-	start := time.Now()
+
+	// Keep every worker busy until StopAll cancels its pool's context.
+	for i := 0; i < want; i++ {
+		select {
+		case <-started:
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d tasks started", i, want)
+		}
+	}
 	pm.StopAll()
-	duration := time.Since(start)
-	
-	// Wait for OnComplete callbacks
-	wg.Wait()
-	
-	// Verify all tasks executed
-	expectedTasks := 5
-	if executed != int32(expectedTasks) {
-		t.Errorf("Expected %d tasks executed, got %d", expectedTasks, executed)
+
+	if ctx.Err() != nil {
+		t.Fatal("parent deadline expired before StopAll returned")
 	}
-	
-	// StopAll should have waited for tasks to complete (~20ms minimum)
-	if duration < 15*time.Millisecond {
-		t.Errorf("StopAll returned too quickly (%v), should wait for tasks", duration)
+	if got := atomic.LoadInt32(&completed); int(got) != want {
+		t.Errorf("StopAll returned after %d of %d successful callbacks", got, want)
 	}
-	
-	t.Logf("StopAll correctly waited for all tasks: duration=%v, executed=%d", duration, executed)
 }
 
 // TestExecutionPool_GetName verifies that pool returns correct name
