@@ -40,21 +40,21 @@ func TestEvaluateExpression(t *testing.T) {
 		{
 			name:      "equality match with ==",
 			expr:      "os == 'ubuntu'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "equality no match with ==",
 			expr:      "os == 'windows'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  false,
 			expectErr: false,
 		},
 		{
 			name:      "equality match with =",
 			expr:      "arch = 'amd64'",
-			variables: map[string]string{},
+			variables: map[string]string{"arch": "amd64"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -70,14 +70,14 @@ func TestEvaluateExpression(t *testing.T) {
 		{
 			name:      "inequality match with !=",
 			expr:      "os != 'windows'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "inequality no match with !=",
 			expr:      "os != 'ubuntu'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  false,
 			expectErr: false,
 		},
@@ -199,21 +199,21 @@ func TestEvaluateExpression(t *testing.T) {
 		{
 			name:      "complex AND expression",
 			expr:      "os == 'ubuntu' && arch == 'amd64'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu", "arch": "amd64"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "complex OR expression",
 			expr:      "os == 'ubuntu' || os == 'darwin'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "darwin"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "complex NOT expression",
 			expr:      "!(os == 'windows')",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -222,7 +222,7 @@ func TestEvaluateExpression(t *testing.T) {
 		{
 			name:      "with ${{ }} wrapper",
 			expr:      "${{ os == 'ubuntu' }}",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -269,6 +269,8 @@ func TestEvaluateExpression(t *testing.T) {
 }
 
 func TestHelperFunctions(t *testing.T) {
+	t.Setenv("BUILDFAB_TEST_PATH", "/usr/bin:/bin")
+
 	tests := []struct {
 		name      string
 		expr      string
@@ -293,9 +295,9 @@ func TestHelperFunctions(t *testing.T) {
 		},
 		{
 			name:      "contains - with variables",
-			expr:      "contains(env.PATH, '/usr/bin')",
+			expr:      "contains(env.BUILDFAB_TEST_PATH, '/usr/bin')",
 			variables: map[string]string{},
-			expected:  true, // PATH should contain /usr/bin on most systems
+			expected:  true,
 			expectErr: false,
 		},
 		
@@ -574,6 +576,8 @@ func TestSpecialVariables(t *testing.T) {
 }
 
 func TestComplexExpressions(t *testing.T) {
+	t.Setenv("BUILDFAB_TEST_PATH", "/usr/bin:/bin")
+
 	tests := []struct {
 		name      string
 		expr      string
@@ -584,14 +588,14 @@ func TestComplexExpressions(t *testing.T) {
 		{
 			name: "complex nested expression",
 			expr: "os == 'ubuntu' && arch == 'amd64'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu", "arch": "amd64"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name: "function with variables",
-			expr: "contains(env.PATH, '/usr/bin') && startsWith(os, 'ubu')",
-			variables: map[string]string{},
+			expr: "contains(env.BUILDFAB_TEST_PATH, '/usr/bin') && startsWith(os, 'ubu')",
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
