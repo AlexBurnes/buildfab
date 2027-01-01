@@ -198,6 +198,8 @@ func TestActionVariantSelection(t *testing.T) {
 }
 
 func TestEvaluateCondition(t *testing.T) {
+	t.Setenv("BUILDFAB_TEST_PATH", "/usr/bin:/bin")
+
 	tests := []struct {
 		name      string
 		condition string
@@ -209,14 +211,14 @@ func TestEvaluateCondition(t *testing.T) {
 		{
 			name:      "simple equality match with ==",
 			condition: "${{ os == 'ubuntu' }}",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "simple equality match with =",
 			condition: "${{ os = 'ubuntu' }}",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -230,7 +232,7 @@ func TestEvaluateCondition(t *testing.T) {
 		{
 			name:      "condition without wrapper with ==",
 			condition: "os == 'ubuntu'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -281,21 +283,21 @@ func TestEvaluateCondition(t *testing.T) {
 		{
 			name:      "logical AND operator",
 			condition: "os == 'ubuntu' && arch == 'amd64'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu", "arch": "amd64"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "logical OR operator",
 			condition: "os == 'ubuntu' || os == 'darwin'",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "darwin"},
 			expected:  true,
 			expectErr: false,
 		},
 		{
 			name:      "logical NOT operator",
 			condition: "!(os == 'windows')",
-			variables: map[string]string{},
+			variables: map[string]string{"os": "ubuntu"},
 			expected:  true,
 			expectErr: false,
 		},
@@ -357,8 +359,8 @@ func TestEvaluateCondition(t *testing.T) {
 		},
 		{
 			name:      "complex expression",
-			condition: "os == 'ubuntu' && arch == 'amd64' && contains(env.PATH, '/usr/bin')",
-			variables: map[string]string{},
+			condition: "os == 'ubuntu' && arch == 'amd64' && contains(env.BUILDFAB_TEST_PATH, '/usr/bin')",
+			variables: map[string]string{"os": "ubuntu", "arch": "amd64"},
 			expected:  true,
 			expectErr: false,
 		},
