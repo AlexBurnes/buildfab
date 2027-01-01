@@ -206,6 +206,34 @@ func TestResolveVariables_UnclosedVariable(t *testing.T) {
 	}
 }
 
+func TestQuotedVariableDefaults(t *testing.T) {
+	variables := map[string]string{"platform.os": "darwin"}
+	for _, tt := range []struct {
+		input string
+		want  string
+	}{
+		{`${{ missing-"workers'" }}`, "workers'"},
+		{`${{ missing-'"quoted"' }}`, `"quoted"`},
+		{`${{ matrix.compiler-\"gcc\" }}`, "gcc"},
+		{`${{ missing-6" }}`, `6"`},
+		{`${{ missing-'' }}`, ""},
+		{`${{ missing-'linux-x86.64' }}`, "linux-x86.64"},
+		{`${{ missing-"platform.os" }}`, "platform.os"},
+		{`${{ missing-platform.os }}`, "darwin"},
+		{`${{ platform.os-\"other\" }}`, "darwin"},
+	} {
+		for name, resolve := range map[string]func(string, map[string]string) (string, error){
+			"config":  resolveString,
+			"library": buildfab.InterpolateVariables,
+		} {
+			got, err := resolve(tt.input, variables)
+			if err != nil || got != tt.want {
+				t.Errorf("%s(%q) = %q, %v; want %q, nil", name, tt.input, got, err, tt.want)
+			}
+		}
+	}
+}
+
 func TestResolveString(t *testing.T) {
 	tests := []struct {
 		name      string

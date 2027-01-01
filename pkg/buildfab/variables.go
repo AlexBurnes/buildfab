@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	
+	"github.com/AlexBurnes/buildfab/internal/interpolation"
 	"github.com/AlexBurnes/buildfab/pkg/buildfab/container"
 )
 
@@ -64,11 +65,7 @@ func InterpolateVariables(text string, variables map[string]string) (string, err
 			}
 		}
 		
-		// Remove quotes if present (both single and double)
-		defaultValue = strings.Trim(defaultValue, `"'`)
-		
-		// Use as literal string
-		return defaultValue
+		return interpolation.Literal(defaultValue)
 	})
 	
 	// Validation pass: check for undefined variables without defaults

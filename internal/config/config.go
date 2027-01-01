@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/AlexBurnes/buildfab/internal/interpolation"
 	"github.com/AlexBurnes/buildfab/pkg/buildfab"
 	"gopkg.in/yaml.v3"
 )
@@ -173,17 +174,10 @@ func resolveString(s string, variables map[string]string) (string, error) {
 				} else {
 					value = resolved
 				}
-			} else if strings.Contains(defaultValue, ".") {
-				// Check if default looks like a variable name (e.g., "variable.name")
-				if val, ok := variables[defaultValue]; ok {
-					value = val
-				} else {
-					// Remove quotes and use as literal
-					value = strings.Trim(defaultValue, `"'`)
-				}
+			} else if val, ok := variables[defaultValue]; strings.Contains(defaultValue, ".") && ok {
+				value = val
 			} else {
-				// Remove quotes if present and use as literal
-				value = strings.Trim(defaultValue, `"'`)
+				value = interpolation.Literal(defaultValue)
 			}
 		}
 		
